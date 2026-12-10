@@ -5,8 +5,9 @@
 // Visa protège /cmsapi/fx/rates derrière un défi Cloudflare : un fetch serveur reçoit
 // un 403. Ordre de repli : appel direct, puis vrai navigateur (Chromium sans écran,
 // qui passe le défi), puis taux de marché ; à défaut, l'app garde ses derniers taux.
-const VISA_DOMAINS = ['https://usa.visa.com', 'https://www.visa.fr'];
-const VISA_PAGE = 'https://usa.visa.com/support/consumer/travel-support/exchange-rate-calculator.html';
+// Le navigateur ouvre l'URL de l'API elle-même : depuis début décembre 2026, l'ancienne page du
+// calculateur (usa.visa.com/support/…) redirige vers www.visa.com, qui n'a pas /cmsapi (404).
+const VISA_DOMAINS = ['https://usa.visa.com', 'https://www.visa.fr', 'https://www.visa.co.uk'];
 const MARKET_URL = 'https://open.er-api.com/v6/latest/USD';
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36';
 const TTL_MS = 60 * 60 * 1000;
@@ -86,20 +87,34 @@ async function viaDirect(currency, receive = false) {
   return null;
 }
 
+// Réponse JSON de l'API Visa, ouverte directement dans l'onglet ; domaine suivant en cas d'échec.
+// Si Cloudflare présente son défi, le navigateur le résout puis recharge l'URL : on attend ce JSON.
+export async function browserJson(page, qs, domains = VISA_DOMAINS) {
+  const isJson = r => r.ok() && (r.headers()['content-type'] || '').includes('json');
+  for (const domain of domains) {
+    try {
+      let response = await page.goto(`${domain}/cmsapi/fx/rates?${qs}`, { waitUntil: 'domcontentloaded', timeout: 20000 });
+      if (response && !isJson(response) && response.headers()['cf-mitigated'] === 'challenge') {
+        response = await page.waitForResponse(r => r.url().startsWith(`${domain}/cmsapi/fx/rates`) && isJson(r), { timeout: 15000 });
+      }
+      if (response && isJson(response)) return await response.json();
+    } catch { /* domaine suivant */ }
+  }
+  return null;
+}
+
 async function viaBrowser() {
   let chromium;
   try { ({ chromium } = await import('playwright-core')); } catch { return null; }
   const browser = await chromium.launch({ headless: true, args: ['--disable-blink-features=AutomationControlled'] });
   try {
     const page = await (await browser.newContext({ userAgent: UA, locale: 'en-US' })).newPage();
-    await page.goto(VISA_PAGE, { waitUntil: 'domcontentloaded', timeout: 45000 });
     const rates = {}, receive = {};
     for (const currency of CURRENCIES) for (const [into, inverse] of [[rates, false], [receive, true]]) {
-      const json = await page.evaluate(async (qs) => {
-        const r = await fetch(`/cmsapi/fx/rates?${qs}`, { headers: { Accept: 'application/json' } });
-        return r.ok ? r.json() : null;
-      }, visaQuery(currency, inverse));
+      const json = await browserJson(page, visaQuery(currency, inverse));
       if (json) try { into[currency] = extract(json, inverse); } catch { /* devise suivante */ }
+      // Sans taux USD d'achat (le premier demandé), Visa est hors d'atteinte : inutile d'insister.
+      if (currency === 'USD' && !inverse && !rates.USD) return null;
     }
     return rates.USD ? { rates, receive } : null;
   } finally { await browser.close(); }
