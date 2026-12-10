@@ -10,7 +10,45 @@ test('mêmes totaux que l’ancien E-Pay (au même taux client)', () => {
   const t = P.client(1000, 5053.77, 'bank', D);
   assert.equal(t.total, 5605000);
   assert.equal(t.percent, 2.99);
-  assert.equal(P.client(1000, 5053.77, 'cash', D).total, 5746000);
+  // Espèces / Mobile : 5 605 000 + frais de retrait (5 000 000 + 605 000 : 29 400 + 8 800) = 5 643 200 → 5 644 000.
+  assert.equal(P.client(1000, 5053.77, 'cash', D).total, 5644000);
+});
+
+test('espèces / Mobile : frais de retrait mobile money, grille MVola palier par palier', () => {
+  const W = a => P.withdrawalFee(a, D);
+  const grid = [[100, 1000, 100], [1001, 5000, 150], [5001, 10000, 275], [10001, 20000, 550], [20001, 25000, 650],
+    [25001, 50000, 1300], [50001, 100000, 1900], [100001, 250000, 3400], [250001, 500000, 4700], [500001, 1000000, 8800],
+    [1000001, 2000000, 14700], [2000001, 3000000, 19600], [3000001, 4000000, 24500], [4000001, 5000000, 29400]];
+  for (const [from, to, fee] of grid) { assert.equal(W(from), fee, `${from} MGA`); assert.equal(W(to), fee, `${to} MGA`); }
+  assert.equal(D.cashWithdrawalMaxMGA, 5000000);
+  assert.equal(D.cashFreeFromMGA, 10000000);
+  assert.equal(W(0), 0);
+});
+
+test('espèces / Mobile : retraits plafonnés à 5 000 000, sans frais de retrait dès 10 000 000', () => {
+  const W = a => P.withdrawalFee(a, D);
+  assert.equal(W(7000000), 44100); // 5 000 000 + 2 000 000 : 29 400 + 14 700
+  assert.equal(W(5001000), 29500); // 5 000 000 + 1 000 : 29 400 + 100
+  assert.equal(W(9999000), 58800); // 5 000 000 + 4 999 000 : 29 400 + 29 400
+  assert.equal(W(10000000), 0);
+  assert.equal(W(25000000), 0);
+  // Dans le calcul client : total banque ≥ 10 000 000 → total espèces = total banque.
+  const rate = 5211.95, big = P.client(2000, rate, 'cash', D);
+  assert.ok(big.bankTotal >= 10000000);
+  assert.equal(big.cashFee, 0);
+  assert.equal(big.total, big.bankTotal);
+  assert.equal(big.total, P.client(2000, rate, 'bank', D).total);
+  // Juste sous le seuil : frais de la grille, total arrondi au millier au-dessus.
+  const under = P.client(P.maxFromBudget(9999999, rate, 'bank', D), rate, 'cash', D);
+  assert.ok(under.bankTotal < 10000000 && under.bankTotal > 9990000);
+  assert.equal(under.cashFee, 58800);
+  assert.equal(under.total, Math.ceil((under.bankTotal + under.cashFee) / 1000) * 1000);
+  // Budget en espèces : le total retombe au seuil, le montant maximal le suit sans jamais dépasser le budget.
+  for (const budget of [4460000, 9999000, 10000000, 10030000, 10058000, 12000000]) {
+    const a = P.maxFromBudget(budget, rate, 'cash', D);
+    assert.ok(P.client(a, rate, 'cash', D).total <= budget, `budget ${budget}`);
+    assert.ok(P.client(a + 1, rate, 'cash', D).total > budget, `budget ${budget}, maximum`);
+  }
 });
 
 test('commission par tranche', () => {
@@ -86,15 +124,18 @@ test('réception : montant en devise à recevoir pour remettre un montant en ari
 // Frais séparés : la commission du palier (en ariary) et les frais divers, calculés par le moteur.
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg} : ${a} ≠ ${b}`);
 
-test('envoi : commission HELPEO + frais divers = frais de service, total inchangé (contrôle 766,32 EUR)', () => {
-  // Espèces / Mobile au taux client 5 211,95 : total 4 541 000 MGA, commission 2,99 %.
+test('envoi : commission HELPEO + frais divers = frais de service (contrôle 766,32 EUR)', () => {
+  // Espèces / Mobile au taux client 5 211,95 : total banque 4 430 000 + frais de retrait 29 400 = 4 459 400,
+  // arrondi au millier au-dessus : 4 460 000 MGA ; commission 2,99 %.
   const cash = P.client(766.32, 5211.95, 'cash', D);
-  assert.equal(cash.total, 4541000);
+  assert.equal(cash.bankTotal, 4430000);
+  assert.equal(cash.cashFee, 29400);
+  assert.equal(cash.total, 4460000);
   assert.equal(cash.percent, 2.99);
   assert.equal(cash.commissionMGA, 119421); // 22,912968 EUR × 5 211,95
-  assert.equal(Math.round(cash.otherFeesMGA), 427557);
+  assert.equal(Math.round(cash.otherFeesMGA), 346557);
   near(cash.commissionMGA + cash.otherFeesMGA, cash.serviceFeesMGA, 'espèces');
-  // Banque : même commission, frais divers sans les frais d'espèces.
+  // Banque : même commission, frais divers sans les frais de retrait.
   const bank = P.client(766.32, 5211.95, 'bank', D);
   assert.equal(bank.total, 4430000);
   assert.equal(bank.commissionMGA, 119421);

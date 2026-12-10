@@ -16,7 +16,7 @@
     pricing: {
       t1max: D.tiers[0].below, t1: D.tiers[0].percent, t2max: D.tiers[1].below, t2: D.tiers[1].percent, t3: D.tiers[2].percent,
       clientVisaFeePercent: D.clientVisaFeePercent, bankCurrencyFeePercent: D.bankCurrencyFeePercent, cardFeePercent: D.cardFeePercent,
-      fixedVisaFeeMGA: D.fixedVisaFeeMGA, cashFeePercent: D.cashFeePercent, roundTo: D.roundTo
+      fixedVisaFeeMGA: D.fixedVisaFeeMGA, cashWithdrawalMaxMGA: D.cashWithdrawalMaxMGA, cashFreeFromMGA: D.cashFreeFromMGA, roundTo: D.roundTo
     },
     receive: { receiveVisaFeePercent: D.receiveVisaFeePercent, receiveRoundTo: D.receiveRoundTo },
     costs: { ownerVisaFeePercent: D.ownerVisaFeePercent, rechargeFeePercent: D.rechargeFeePercent, ownerFixedFeeMGA: D.ownerFixedFeeMGA, ownerCardLimitMGA: D.ownerCardLimitMGA, debitMode: 'foreign' },
@@ -41,7 +41,9 @@
       ['t1max', 'Tranche 1 : montant inférieur à (devise)', 'num'], ['t1', 'Commission tranche 1 (%)', 'num'], ['t2max', 'Tranche 2 : montant inférieur à', 'num'],
       ['t2', 'Commission tranche 2 (%)', 'num'], ['t3', 'Commission au-delà (%)', 'num'], ['clientVisaFeePercent', 'Marge sur le taux VISA (%)', 'num'],
       ['bankCurrencyFeePercent', 'Frais bancaires en devise (%)', 'num'], ['cardFeePercent', 'Frais de carte (%)', 'num'], ['fixedVisaFeeMGA', 'Frais fixe VISA (MGA)', 'num'],
-      ['cashFeePercent', 'Supplément espèces / Mobile (%)', 'num'], ['roundTo', 'Arrondi du total (MGA)', 'num', 'Total arrondi au-dessus : 1000 par défaut.']] },
+      ['cashWithdrawalMaxMGA', 'Espèces / Mobile : plafond d’un retrait (MGA)', 'num', 'Frais de retrait mobile money (grille MVola, la même chez Orange Money et Airtel Money) : le total se retire en retraits de ce montant au plus. 5000000 par défaut.'],
+      ['cashFreeFromMGA', 'Espèces / Mobile : sans frais de retrait dès (MGA)', 'num', 'À partir de ce total, même total qu’en Banque : 10000000 par défaut, 0 = toujours des frais de retrait.'],
+      ['roundTo', 'Arrondi du total (MGA)', 'num', 'Total arrondi au-dessus : 1000 par défaut.']] },
     { id: 'receive', title: 'Réception', sub: 'Depuis l’étranger : mêmes paliers de commission que les tarifs client', fields: [
       ['receiveVisaFeePercent', 'Frais VISA, carte en devise (%)', 'num', 'Frais saisis dans le calculateur VISA (devise vers MGA) : 4 par défaut.'],
       ['receiveRoundTo', 'Arrondi du montant remis (MGA)', 'num', 'Arrondi en dessous : 100 par défaut.']] },
@@ -81,8 +83,10 @@
     if (new Set([d.quotePrefix, d.operationPrefix, d.receiptPrefix]).size < 3) return 'Les préfixes des devis, des opérations et des reçus doivent être différents.';
     if (!(Number.isInteger(d.quoteValidityDays) && d.quoteValidityDays >= 0 && d.quoteValidityDays <= 30)) return 'Validité du devis : de 0 à 30 jours.';
     if (!(t.t1max > 0 && t.t2max > t.t1max)) return 'Tarifs : la tranche 2 doit commencer au-dessus de la tranche 1.';
-    for (const k of ['t1', 't2', 't3', 'clientVisaFeePercent', 'bankCurrencyFeePercent', 'cardFeePercent', 'cashFeePercent']) if (!(t[k] >= 0 && t[k] <= 50)) return 'Les pourcentages des tarifs vont de 0 à 50 %.';
+    for (const k of ['t1', 't2', 't3', 'clientVisaFeePercent', 'bankCurrencyFeePercent', 'cardFeePercent']) if (!(t[k] >= 0 && t[k] <= 50)) return 'Les pourcentages des tarifs vont de 0 à 50 %.';
     if (!(t.fixedVisaFeeMGA >= 0 && t.roundTo >= 0)) return 'Frais fixe et arrondi : nombres positifs.';
+    if (!(t.cashWithdrawalMaxMGA >= 1000 && t.cashWithdrawalMaxMGA <= 5000000)) return 'Plafond d’un retrait : de 1 000 à 5 000 000 MGA (le haut de la grille de retrait).';
+    if (!(t.cashFreeFromMGA >= 0)) return 'Seuil sans frais de retrait : 0 ou un montant positif.';
     if (!(v.receiveVisaFeePercent >= 0 && v.receiveVisaFeePercent <= 50 && v.receiveRoundTo >= 0)) return 'Réception : frais de 0 à 50 %, arrondi positif.';
     for (const k of ['ownerVisaFeePercent', 'rechargeFeePercent']) if (!(c[k] >= 0 && c[k] < 50)) return 'Les pourcentages des coûts vont de 0 à 50 %.';
     if (!(c.ownerFixedFeeMGA >= 0)) return 'Frais fixe par débit : nombre positif.';
@@ -101,7 +105,7 @@
     TARIFS = {
       ...D, tiers: [{ below: t.t1max, percent: t.t1 }, { below: t.t2max, percent: t.t2 }, { below: null, percent: t.t3 }],
       clientVisaFeePercent: t.clientVisaFeePercent, bankCurrencyFeePercent: t.bankCurrencyFeePercent, cardFeePercent: t.cardFeePercent,
-      fixedVisaFeeMGA: t.fixedVisaFeeMGA, cashFeePercent: t.cashFeePercent, roundTo: t.roundTo,
+      fixedVisaFeeMGA: t.fixedVisaFeeMGA, cashWithdrawalMaxMGA: t.cashWithdrawalMaxMGA, cashFreeFromMGA: t.cashFreeFromMGA, roundTo: t.roundTo,
       ownerVisaFeePercent: k.ownerVisaFeePercent, rechargeFeePercent: k.rechargeFeePercent, ownerFixedFeeMGA: k.ownerFixedFeeMGA, ownerCardLimitMGA: k.ownerCardLimitMGA,
       receiveVisaFeePercent: s.receive.receiveVisaFeePercent, receiveRoundTo: s.receive.receiveRoundTo
     };

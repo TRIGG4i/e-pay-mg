@@ -151,12 +151,14 @@ function updateClient() {
   $('cancelQuoteEdit').textContent = pending ? 'Annuler la modification du devis' : 'Annuler le devis pour ce client';
   if ($('quoteSheet').classList.contains('open') && !state.editingQuoteBase) renderDraftPreview();
 }
-// Réception : la commission du palier est dans le taux ; la carte montre le montant remis, les frais divers
-// (l'arrondi du montant remis) et la commission HELPEO, séparés par le moteur.
+// Réception : la carte montre le montant remis, le taux appliqué (taux VISA, frais bancaires compris), les
+// frais divers (l'arrondi du montant remis) et la commission HELPEO, à part : elle n'est pas dans le taux.
+// Taux, lignes et montants sont ceux du reçu de réception (receiveFigures, quoteRows).
 function updateReceive() {
   const amount = parseInput('receiveAmount'), r = calcReceive(amount, state.currency), cur = state.currency;
   const set = (id, v) => { $(id).textContent = v; };
   set('receivePayout', r ? fmtNumber(r.payout, 0) : '—');
+  set('receiveRateMeta', `1 ${cur} = ${fmtNumber(P.receiveVisaRate(receiveBase(cur), TARIFS), 2)} MGA`);
   set('receiveOtherMeta', r ? fmtMGA(r.otherFeesMGA, 0) : '—');
   set('receiveCommissionMeta', r ? `${fmtNumber(r.percent, 2)} % · ${fmtMGA(r.commissionMGA, 0)}` : '—');
   set('receiveVisaBase', `${fmtNumber(receiveBase(cur), 2)} MGA`);
@@ -166,10 +168,12 @@ function updateReceive() {
   const target = parseInput('receiveTarget'), need = P.receiveForPayout(target, receiveBase(cur), TARIFS);
   set('receiveNeed', need > 0 ? fmtCurrency(need, cur, 2) : '—');
 }
+// Texte Copier / WhatsApp : les lignes du reçu de réception (taux VISA, frais divers, commission à part).
 function receiveText() {
-  const cur = state.currency, amount = parseInput('receiveAmount'), r = calcReceive(amount, cur);
-  if (!r) return '';
-  return `${OFFICE.name}\nMontant reçu : ${fmtCurrency(amount, cur, 2)}\nTaux : 1 ${cur} = ${fmtNumber(r.rate, 2)} MGA\nVous recevez : ${fmtMGA(r.payout, 0)}\nTaux du ${displayDate(isoDate())}, confirmé le jour de la réception.`;
+  const f = receiveFigures(parseInput('receiveAmount'), state.currency);
+  if (!f) return '';
+  const rows = quoteRows({ ...f, doc: 'receipt' }).map(r => `${r.label}${r.detail ? ` (${r.detail})` : ''} : ${r.value}`).join('\n');
+  return `${OFFICE.name}\n${rows}\nVous recevez : ${fmtMGA(f.payoutMGA, 0)}\nTaux du ${displayDate(isoDate())}, confirmé le jour de la réception.`;
 }
 
 // Débits de la carte malgache, plafonnés (frais fixe compris) : « 2 débits : 5 000 000 + 1 234 000 MGA ».
@@ -265,14 +269,14 @@ function quoteFigures(amount, currency, transferType) {
     includedFeesCurrency: t.includedFeesCurrency, commissionPercent: t.percent, bankTotal: t.bankTotal, cashTotal: t.cashTotal, ratedAt: today, validUntil: addDays(today, DOCS.quoteValidityDays)
   };
 }
-// Reçu de réception, montants du moteur. Taux imprimé : celui du bandeau (taux VISA, frais compris),
-// pour que la valeur au taux VISA moins la commission et les frais divers donne le montant remis.
+// Reçu de réception, montants du moteur. Taux imprimé : le taux VISA, frais bancaires compris (celui de la
+// carte et du bandeau) ; la commission est à part : valeur au taux VISA − commission − frais divers = montant remis.
 function receiveFigures(amount, currency) {
   const r = calcReceive(amount, currency);
   if (!r) return null;
   const today = isoDate();
   return {
-    flow: 'in', amount, currency, rate: r.visaRate, clientRate: r.rate, baseRate: receiveBase(currency), manualRate: MANUAL_RECEIVE[currency] > 0,
+    flow: 'in', amount, currency, rate: r.visaRate, baseRate: receiveBase(currency), manualRate: MANUAL_RECEIVE[currency] > 0,
     totalMGA: r.payout, payoutMGA: r.payout, convertedMGA: r.grossMGA, marginMGA: r.marginMGA, serviceFeesMGA: r.marginMGA,
     commissionMGA: r.commissionMGA, otherFeesMGA: r.otherFeesMGA, commissionPercent: r.percent, ratedAt: today, validUntil: today
   };

@@ -10,7 +10,18 @@
     bankCurrencyFeePercent: 4.45,
     cardFeePercent: 3,
     fixedVisaFeeMGA: 4500,
-    cashFeePercent: 2.5,
+    // Espèces / Mobile Money : frais de retrait mobile money au Cash Point, grille MVola du 17/02/2025
+    // (mvola.mg, Tarifs ; la même chez Orange Money et Airtel Money), montant retiré jusqu'à `upTo` → frais.
+    // Le total banque se retire en retraits de `cashWithdrawalMaxMGA` au plus ; à partir de
+    // `cashFreeFromMGA`, aucun frais de retrait : total espèces = total banque (0 = toujours des frais).
+    cashWithdrawalTiers: Object.freeze([
+      { upTo: 1000, feeMGA: 100 }, { upTo: 5000, feeMGA: 150 }, { upTo: 10000, feeMGA: 275 }, { upTo: 20000, feeMGA: 550 },
+      { upTo: 25000, feeMGA: 650 }, { upTo: 50000, feeMGA: 1300 }, { upTo: 100000, feeMGA: 1900 }, { upTo: 250000, feeMGA: 3400 },
+      { upTo: 500000, feeMGA: 4700 }, { upTo: 1000000, feeMGA: 8800 }, { upTo: 2000000, feeMGA: 14700 }, { upTo: 3000000, feeMGA: 19600 },
+      { upTo: 4000000, feeMGA: 24500 }, { upTo: 5000000, feeMGA: 29400 }
+    ].map(Object.freeze)),
+    cashWithdrawalMaxMGA: 5000000,
+    cashFreeFromMGA: 10000000,
     roundTo: 1000,
     clientVisaFeePercent: 4,
     ownerVisaFeePercent: 3.5,
@@ -39,6 +50,18 @@
     return num(tier?.percent);
   }
 
+  // Frais de retrait mobile money pour `amountMGA` : retraits de cashWithdrawalMaxMGA au plus (7 000 000 =
+  // 5 000 000 + 2 000 000 = 29 400 + 14 700), chacun au tarif de la grille ; 0 à partir de cashFreeFromMGA.
+  // Un retrait sous le premier palier paie le premier palier ; au-delà du dernier, le dernier.
+  function withdrawalFee(amountMGA, cfg) {
+    const c = config(cfg), tiers = Array.isArray(c.cashWithdrawalTiers) ? c.cashWithdrawalTiers : [];
+    const free = num(c.cashFreeFromMGA), max = num(c.cashWithdrawalMaxMGA);
+    if (!(amountMGA > 0) || !tiers.length || (free > 0 && amountMGA >= free)) return 0;
+    const fee = a => num((tiers.find(t => a <= num(t.upTo)) || tiers[tiers.length - 1]).feeMGA);
+    const full = max > 0 ? Math.ceil(amountMGA / max - 1e-9) - 1 : 0;
+    return full * fee(max) + fee(amountMGA - full * max);
+  }
+
   // Taux appliqués : base VISA + marge bancaire du client, ou de la carte du propriétaire.
   function clientRate(base, cfg) { return base > 0 ? base * (1 + config(cfg).clientVisaFeePercent / 100) : NaN; }
   function ownerRate(base, cfg) { return base > 0 ? base * (1 + config(cfg).ownerVisaFeePercent / 100) : NaN; }
@@ -54,12 +77,12 @@
     const mgaSubtotal = foreignSubtotal * rate;
     const visaFee = mgaSubtotal * c.cardFeePercent / 100 + c.fixedVisaFeeMGA;
     const bankTotal = roundUp(mgaSubtotal + visaFee, c.roundTo);
-    const cashFee = roundUp(bankTotal * c.cashFeePercent / 100, 100);
+    const cashFee = withdrawalFee(bankTotal, c);
     const cashTotal = roundUp(bankTotal + cashFee, c.roundTo);
     const total = mode === 'cash' ? cashTotal : bankTotal;
     const convertedMGA = amount * rate, serviceFeesMGA = Math.max(0, total - convertedMGA);
     // Frais de service séparés : la commission du palier convertie au taux client (à l'ariary près),
-    // et les frais divers, le reste (frais bancaires, frais de carte, espèces, arrondis). Somme = frais de service.
+    // et les frais divers, le reste (frais bancaires, frais de carte, retrait mobile money, arrondis). Somme = frais de service.
     const commissionMGA = Math.min(Math.round(commission * rate), Math.floor(serviceFeesMGA));
     return {
       rate, percent, commission, bankCurrencyFee, foreignSubtotal, mgaSubtotal, visaFee, bankTotal, cashFee, cashTotal, total,
@@ -91,9 +114,10 @@
   }
 
   // Réception : HELPEO reçoit `amount` en devise pour le client et lui remet des ariary.
-  // Taux VISA inverse moins les frais bancaires (5 127,30 / 1,04 = 4 930,09), puis la commission du
-  // palier, incluse dans le taux. Montant remis arrondi en dessous ; la marge (valeur au taux VISA moins le
-  // montant remis) se sépare en commission HELPEO et frais divers (l'arrondi), affichés au client.
+  // Taux affiché : le taux VISA inverse, frais bancaires compris (5 127,30 / 1,04 = 4 930,09). La commission
+  // du palier est à part, dans sa ligne : elle n'est jamais fondue dans un taux affiché. Montant remis =
+  // valeur au taux VISA moins la commission, arrondi en dessous ; `rate` (taux net) ne sert qu'à ce calcul,
+  // gardé tel quel pour que les montants remis ne bougent pas. Marge = commission + frais divers (l'arrondi).
   function receiveVisaRate(base, cfg) { return base > 0 ? base / (1 + config(cfg).receiveVisaFeePercent / 100) : NaN; }
   function receive(amount, base, cfg) {
     const c = config(cfg), visaRate = receiveVisaRate(base, c);
@@ -125,10 +149,17 @@
     let low = 0, high = Math.max(1, budget / rate), guard = 0;
     while (total(high) < budget && guard++ < 40) high *= 2;
     for (let i = 0; i < 50; i++) { const mid = (low + high) / 2; if (total(mid) <= budget) low = mid; else high = mid; }
+    // Espèces : le total retombe sur le total banque au seuil sans frais de retrait (il n'est pas croissant
+    // partout). Le total espèces n'est jamais sous le total banque : si le maximum en banque passe aussi en
+    // espèces, c'est le maximum.
+    if (mode === 'cash') {
+      const best = maxFromBudget(budget, rate, 'bank', cfg);
+      if ((client(best, rate, 'cash', cfg)?.total ?? Infinity) <= budget) return Math.max(Math.floor(low), best);
+    }
     return Math.floor(low);
   }
 
-  const api = { DEFAULTS, CURRENCIES, FALLBACK_BASE, FALLBACK_RECEIVE, commissionPercent, clientRate, ownerRate, client, owner, maxFromBudget, receiveVisaRate, receive, receiveForPayout };
+  const api = { DEFAULTS, CURRENCIES, FALLBACK_BASE, FALLBACK_RECEIVE, commissionPercent, clientRate, ownerRate, withdrawalFee, client, owner, maxFromBudget, receiveVisaRate, receive, receiveForPayout };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.EpayPricing = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

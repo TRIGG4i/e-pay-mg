@@ -137,6 +137,7 @@ html[data-theme="dark"] .segment.active{background:var(--surface-3);box-shadow:n
 .result-total span{font-size:11.5px;font-weight:700;color:var(--on-hero-2)}
 .result-meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
 .meta-item{min-width:0;border-top:1px solid var(--hero-line);padding-top:8px}
+.meta-item.wide{grid-column:1/-1}
 .meta-item span{display:block;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--on-hero-3)}
 .meta-item strong{display:block;margin-top:3px;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .result-note{margin:12px 0 0;font-size:10.5px;line-height:1.45;font-weight:600;color:var(--on-hero-2)}
