@@ -42,10 +42,10 @@
       ['t2', 'Commission tranche 2 (%)', 'num'], ['t3', 'Commission au-delà (%)', 'num'], ['clientVisaFeePercent', 'Marge sur le taux VISA (%)', 'num'],
       ['bankCurrencyFeePercent', 'Frais bancaires en devise (%)', 'num'], ['cardFeePercent', 'Frais de carte (%)', 'num'], ['fixedVisaFeeMGA', 'Frais fixe VISA (MGA)', 'num'],
       ['cashWithdrawalMaxMGA', 'Espèces / Mobile : plafond d’un retrait (MGA)', 'num', 'Frais de retrait mobile money (grille MVola, la même chez Orange Money et Airtel Money) : le total se retire en retraits de ce montant au plus. 5000000 par défaut.'],
-      ['cashFreeFromMGA', 'Espèces / Mobile : sans frais de retrait dès (MGA)', 'num', 'À partir de ce total, même total qu’en Banque : 10000000 par défaut, 0 = toujours des frais de retrait.'],
+      ['cashFreeFromMGA', 'Espèces / Mobile : sans frais de retrait dès (MGA)', 'num', 'À partir de ce total, même total qu’en Banque ; juste en dessous, les frais de retrait sont plafonnés pour que le total ne dépasse pas ce seuil. 10000000 par défaut, 0 = toujours des frais de retrait.'],
       ['roundTo', 'Arrondi du total (MGA)', 'num', 'Total arrondi au-dessus : 1000 par défaut.']] },
     { id: 'receive', title: 'Réception', sub: 'Depuis l’étranger : mêmes paliers de commission que les tarifs client', fields: [
-      ['receiveVisaFeePercent', 'Frais VISA, carte en devise (%)', 'num', 'Frais saisis dans le calculateur VISA (devise vers MGA) : 4 par défaut.'],
+      ['receiveVisaFeePercent', 'Frais VISA, carte en devise (%)', 'num', 'Frais saisis dans le calculateur VISA (devise vers MGA) : 3.75 par défaut.'],
       ['receiveRoundTo', 'Arrondi du montant remis (MGA)', 'num', 'Arrondi en dessous : 100 par défaut.']] },
     { id: 'costs', title: 'Coûts internes', sub: 'Ce que te coûte une opération : calcul interne et bénéfice', fields: [
       ['ownerVisaFeePercent', 'Frais sur ton taux VISA (%)', 'num'], ['rechargeFeePercent', 'Recharge carte étrangère (%)', 'num'],
@@ -61,8 +61,10 @@
   ];
 
   const readStored = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || 'null'); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } };
-  // Anciennes valeurs d'origine (E-Pay MG, premier slogan HELPEO) : remplacées par celles de HELPEO tant qu'elles n'ont pas été modifiées.
+  // Anciennes valeurs d'origine (E-Pay MG, premier slogan HELPEO, frais de réception à 4 % avant le 10/12/2026) :
+  // remplacées par les valeurs actuelles tant qu'elles n'ont pas été modifiées.
   const LEGACY = {
+    receive: { receiveVisaFeePercent: [4] },
     company: { name: ['E-Pay MG'], slogan: ['Paiements en devise', 'On vous aide à régler ça'] },
     docs: { quotePrefix: ['EP'], quoteNote: ['Le total correspond au montant converti augmenté des frais de service et de traitement applicables.'] }
   };

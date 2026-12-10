@@ -30,7 +30,8 @@
     // Plafond d'un débit de la carte VISA malgache (par carte et par jour), frais fixe compris ; 0 = sans plafond.
     ownerCardLimitMGA: 5000000,
     // Réception : frais bancaires du calculateur VISA (carte en devise, dépense en MGA), arrondi du montant remis.
-    receiveVisaFeePercent: 4,
+    // 3,75 % depuis le 10/12/2026 (décision de Tolotra ; 4 % avant).
+    receiveVisaFeePercent: 3.75,
     receiveRoundTo: 100
   });
   const CURRENCIES = ['EUR', 'USD'];
@@ -52,6 +53,8 @@
 
   // Frais de retrait mobile money pour `amountMGA` : retraits de cashWithdrawalMaxMGA au plus (7 000 000 =
   // 5 000 000 + 2 000 000 = 29 400 + 14 700), chacun au tarif de la grille ; 0 à partir de cashFreeFromMGA.
+  // Juste sous ce seuil, les frais sont plafonnés à l'écart qui reste (9 950 000 : 50 000 au lieu de 58 800),
+  // pour que le total espèces n'y dépasse jamais le seuil et ne baisse jamais quand le total banque monte.
   // Un retrait sous le premier palier paie le premier palier ; au-delà du dernier, le dernier.
   function withdrawalFee(amountMGA, cfg) {
     const c = config(cfg), tiers = Array.isArray(c.cashWithdrawalTiers) ? c.cashWithdrawalTiers : [];
@@ -59,7 +62,8 @@
     if (!(amountMGA > 0) || !tiers.length || (free > 0 && amountMGA >= free)) return 0;
     const fee = a => num((tiers.find(t => a <= num(t.upTo)) || tiers[tiers.length - 1]).feeMGA);
     const full = max > 0 ? Math.ceil(amountMGA / max - 1e-9) - 1 : 0;
-    return full * fee(max) + fee(amountMGA - full * max);
+    const grid = full * fee(max) + fee(amountMGA - full * max);
+    return free > 0 ? Math.min(grid, free - amountMGA) : grid;
   }
 
   // Taux appliqués : base VISA + marge bancaire du client, ou de la carte du propriétaire.
@@ -77,8 +81,9 @@
     const mgaSubtotal = foreignSubtotal * rate;
     const visaFee = mgaSubtotal * c.cardFeePercent / 100 + c.fixedVisaFeeMGA;
     const bankTotal = roundUp(mgaSubtotal + visaFee, c.roundTo);
-    const cashFee = withdrawalFee(bankTotal, c);
-    const cashTotal = roundUp(bankTotal + cashFee, c.roundTo);
+    const cashFee = withdrawalFee(bankTotal, c), free = num(c.cashFreeFromMGA);
+    // Sous le seuil sans frais, le total espèces ne le dépasse pas, même avec un arrondi qui ne le divise pas.
+    const cashTotal = free > 0 && bankTotal < free ? Math.min(roundUp(bankTotal + cashFee, c.roundTo), free) : roundUp(bankTotal + cashFee, c.roundTo);
     const total = mode === 'cash' ? cashTotal : bankTotal;
     const convertedMGA = amount * rate, serviceFeesMGA = Math.max(0, total - convertedMGA);
     // Frais de service séparés : la commission du palier convertie au taux client (à l'ariary près),
@@ -114,10 +119,10 @@
   }
 
   // Réception : HELPEO reçoit `amount` en devise pour le client et lui remet des ariary.
-  // Taux affiché : le taux VISA inverse, frais bancaires compris (5 127,30 / 1,04 = 4 930,09). La commission
+  // Taux affiché : le taux VISA inverse, frais bancaires compris (5 127,30 / 1,0375 = 4 941,98). La commission
   // du palier est à part, dans sa ligne : elle n'est jamais fondue dans un taux affiché. Montant remis =
   // valeur au taux VISA moins la commission, arrondi en dessous ; `rate` (taux net) ne sert qu'à ce calcul,
-  // gardé tel quel pour que les montants remis ne bougent pas. Marge = commission + frais divers (l'arrondi).
+  // jamais affiché. Marge = commission + frais divers (l'arrondi).
   function receiveVisaRate(base, cfg) { return base > 0 ? base / (1 + config(cfg).receiveVisaFeePercent / 100) : NaN; }
   function receive(amount, base, cfg) {
     const c = config(cfg), visaRate = receiveVisaRate(base, c);
@@ -149,13 +154,6 @@
     let low = 0, high = Math.max(1, budget / rate), guard = 0;
     while (total(high) < budget && guard++ < 40) high *= 2;
     for (let i = 0; i < 50; i++) { const mid = (low + high) / 2; if (total(mid) <= budget) low = mid; else high = mid; }
-    // Espèces : le total retombe sur le total banque au seuil sans frais de retrait (il n'est pas croissant
-    // partout). Le total espèces n'est jamais sous le total banque : si le maximum en banque passe aussi en
-    // espèces, c'est le maximum.
-    if (mode === 'cash') {
-      const best = maxFromBudget(budget, rate, 'bank', cfg);
-      if ((client(best, rate, 'cash', cfg)?.total ?? Infinity) <= budget) return Math.max(Math.floor(low), best);
-    }
     return Math.floor(low);
   }
 
