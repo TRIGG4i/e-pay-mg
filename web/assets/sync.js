@@ -10,7 +10,7 @@
     clients: { key: 'epayClientsV1' },
     settings: { key: 'epaySettingsV1', single: true }
   };
-  const SEQS = { quote: 'epayQuoteSequenceV2', operation: 'epayOperationSeqV1' };
+  const SEQS = { quote: 'epayQuoteSequenceV2', operation: 'epayOperationSeqV1', receipt: 'epayReceiptSequenceV1' };
   const BATCH = 150, BATCH_BYTES = 2_000_000;
   const safe = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; } };
   const hash = value => { const s = JSON.stringify(value); let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36) + s.length.toString(36); };

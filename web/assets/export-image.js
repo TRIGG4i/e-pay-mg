@@ -125,12 +125,18 @@
     }
   }
 
-  const quote = q => save({
+  // Devis ou reçu de la fiche (app-core.js) ; le reçu n'a ni validité ni coordonnées de règlement.
+  const quoteDoc = q => (isReceipt(q) ? {
+    title: 'REÇU', number: q.number, dateLine: displayDate(quoteDate(q)),
+    client: q.client, phone: q.phone, address: q.address, rows: quoteRows(q), totalLabel: totalLabel(q), total: q.totalMGA,
+    note: docNote(q), payment: []
+  } : {
     title: 'DEVIS', number: q.number, dateLine: `${displayDate(quoteDate(q))} · ${validityText(q)}`,
     client: q.client, phone: q.phone, address: q.address, rows: quoteRows(q), totalLabel: 'Total', total: q.totalMGA,
-    note: q.note || DOCS.quoteNote, payment: paymentLines()
-  }, 'devis');
+    note: docNote(q), payment: paymentLines()
+  });
+  const quote = q => save(quoteDoc(q), isReceipt(q) ? 'recu' : 'devis');
   const receipt = d => save({ ...d, dateLine: displayDate(d.date), payment: d.total > 0 && d.totalLabel !== 'Total réglé' ? paymentLines() : [] }, 'recu');
 
-  window.EpayExport = { quote, receipt, draw };
+  window.EpayExport = { quote, quoteDoc, receipt, draw };
 })();

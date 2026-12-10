@@ -12,7 +12,7 @@
   const DEFAULTS = {
     company: { name: OFFICE.name, slogan: OFFICE.slogan, phone: '', email: '', address: '', nif: '', stat: '', legal: OFFICE.legal },
     payment: { mvola: '', orange: '', airtel: '', bankHolder: '', bankName: '', rib: '' },
-    docs: { quotePrefix: DOCS.prefixes.quote, operationPrefix: DOCS.prefixes.operation, quoteValidityDays: DOCS.quoteValidityDays, quoteNote: DOCS.quoteNote },
+    docs: { quotePrefix: DOCS.prefixes.quote, operationPrefix: DOCS.prefixes.operation, receiptPrefix: DOCS.prefixes.receipt, quoteValidityDays: DOCS.quoteValidityDays, quoteNote: DOCS.quoteNote, receiptNote: DOCS.receiptNote },
     pricing: {
       t1max: D.tiers[0].below, t1: D.tiers[0].percent, t2max: D.tiers[1].below, t2: D.tiers[1].percent, t3: D.tiers[2].percent,
       clientVisaFeePercent: D.clientVisaFeePercent, bankCurrencyFeePercent: D.bankCurrencyFeePercent, cardFeePercent: D.cardFeePercent,
@@ -34,9 +34,9 @@
       ['legal', 'Pied des documents', 'wide']] },
     { id: 'payment', title: 'Règlement', sub: 'Où tes clients règlent : imprimé sur devis et reçus', fields: [
       ['mvola', 'MVola'], ['orange', 'Orange Money'], ['airtel', 'Airtel Money'], ['bankHolder', 'Titulaire du compte'], ['bankName', 'Banque', 'wide'], ['rib', 'RIB', 'wide']] },
-    { id: 'docs', title: 'Devis et opérations', sub: 'Numérotation, validité et mention du devis', fields: [
-      ['quotePrefix', 'Préfixe des devis', 'code'], ['operationPrefix', 'Préfixe des opérations', 'code'],
-      ['quoteValidityDays', 'Validité du devis (jours, 0 = le jour même)', 'int'], ['quoteNote', 'Mention du devis', 'text']] },
+    { id: 'docs', title: 'Devis, reçus et opérations', sub: 'Numérotation, validité du devis et mentions', fields: [
+      ['quotePrefix', 'Préfixe des devis', 'code'], ['operationPrefix', 'Préfixe des opérations', 'code'], ['receiptPrefix', 'Préfixe des reçus', 'code'],
+      ['quoteValidityDays', 'Validité du devis (jours, 0 = le jour même)', 'int'], ['quoteNote', 'Mention du devis', 'text'], ['receiptNote', 'Mention du reçu', 'text']] },
     { id: 'pricing', title: 'Tarifs client', sub: 'Commission et frais inclus dans le total client', fields: [
       ['t1max', 'Tranche 1 : montant inférieur à (devise)', 'num'], ['t1', 'Commission tranche 1 (%)', 'num'], ['t2max', 'Tranche 2 : montant inférieur à', 'num'],
       ['t2', 'Commission tranche 2 (%)', 'num'], ['t3', 'Commission au-delà (%)', 'num'], ['clientVisaFeePercent', 'Marge sur le taux VISA (%)', 'num'],
@@ -77,8 +77,8 @@
   function validate(s) {
     const d = s.docs, t = s.pricing, c = s.costs, r = s.rates, v = s.receive;
     if (!s.company.name) return 'Indique le nom de l’entreprise.';
-    for (const k of ['quotePrefix', 'operationPrefix']) if (!/^[A-Z0-9]{1,8}$/.test(d[k])) return 'Préfixes : lettres majuscules et chiffres, 8 au maximum.';
-    if (d.quotePrefix === d.operationPrefix) return 'Les deux préfixes doivent être différents.';
+    for (const k of ['quotePrefix', 'operationPrefix', 'receiptPrefix']) if (!/^[A-Z0-9]{1,8}$/.test(d[k])) return 'Préfixes : lettres majuscules et chiffres, 8 au maximum.';
+    if (new Set([d.quotePrefix, d.operationPrefix, d.receiptPrefix]).size < 3) return 'Les préfixes des devis, des opérations et des reçus doivent être différents.';
     if (!(Number.isInteger(d.quoteValidityDays) && d.quoteValidityDays >= 0 && d.quoteValidityDays <= 30)) return 'Validité du devis : de 0 à 30 jours.';
     if (!(t.t1max > 0 && t.t2max > t.t1max)) return 'Tarifs : la tranche 2 doit commencer au-dessus de la tranche 1.';
     for (const k of ['t1', 't2', 't3', 'clientVisaFeePercent', 'bankCurrencyFeePercent', 'cardFeePercent', 'cashFeePercent']) if (!(t[k] >= 0 && t[k] <= 50)) return 'Les pourcentages des tarifs vont de 0 à 50 %.';
@@ -94,7 +94,8 @@
   function apply(s) {
     const c = s.company, p = s.payment, d = s.docs, t = s.pricing, k = s.costs;
     Object.assign(OFFICE, { name: c.name, slogan: c.slogan, legal: c.legal, phone: c.phone, email: c.email, address: c.address, nif: c.nif, stat: c.stat, mvola: p.mvola, orange: p.orange, airtel: p.airtel, bankHolder: p.bankHolder, bankName: p.bankName, rib: p.rib });
-    DOCS.prefixes = { quote: d.quotePrefix, operation: d.operationPrefix };
+    DOCS.prefixes = { quote: d.quotePrefix, operation: d.operationPrefix, receipt: d.receiptPrefix || DEFAULTS.docs.receiptPrefix };
+    DOCS.receiptNote = d.receiptNote || DEFAULTS.docs.receiptNote;
     DOCS.quoteValidityDays = d.quoteValidityDays;
     DOCS.quoteNote = d.quoteNote || DEFAULTS.docs.quoteNote;
     TARIFS = {
@@ -166,9 +167,9 @@
   function reload() { current = merged(readStored()); apply(current); render(); refreshViews(); }
 
   // ---------- Sauvegarde : tout dans un fichier ; l'import fusionne sans doublon ----------
-  const BACKUP = { quotes: 'epayQuotesV2', operations: 'epayOperationsV1', clients: 'epayClientsV1', settings: KEY, quoteSeq: 'epayQuoteSequenceV2', operationSeq: 'epayOperationSeqV1' };
+  const BACKUP = { quotes: 'epayQuotesV2', operations: 'epayOperationsV1', clients: 'epayClientsV1', settings: KEY, quoteSeq: 'epayQuoteSequenceV2', operationSeq: 'epayOperationSeqV1', receiptSeq: 'epayReceiptSequenceV1' };
   function exportBackup() {
-    const data = { app: 'HELPEO', version: 1, exportedAt: new Date().toISOString(), quotes: readStore(BACKUP.quotes, []), operations: readStore(BACKUP.operations, []), clients: readStore(BACKUP.clients, []), settings: readStore(BACKUP.settings, null), quoteSeq: readStore(BACKUP.quoteSeq, {}), operationSeq: readStore(BACKUP.operationSeq, {}) };
+    const data = { app: 'HELPEO', version: 1, exportedAt: new Date().toISOString(), quotes: readStore(BACKUP.quotes, []), operations: readStore(BACKUP.operations, []), clients: readStore(BACKUP.clients, []), settings: readStore(BACKUP.settings, null), quoteSeq: readStore(BACKUP.quoteSeq, {}), operationSeq: readStore(BACKUP.operationSeq, {}), receiptSeq: readStore(BACKUP.receiptSeq, {}) };
     EpayUI.download(new Blob([JSON.stringify(data)], { type: 'application/json' }), `helpeo-sauvegarde-${isoDate()}.json`);
     el('backupStatus').textContent = `Sauvegarde exportée : ${data.quotes.length} devis, ${data.operations.length} opérations, ${data.clients.length} clients.`;
   }
@@ -188,7 +189,7 @@
       localStorage.setItem(BACKUP.operations, JSON.stringify(o.list.sort(byNumber)));
       localStorage.setItem(BACKUP.clients, JSON.stringify(c.list));
       if (data.settings && typeof data.settings === 'object' && !readStored()) localStorage.setItem(KEY, JSON.stringify(data.settings));
-      for (const k of ['quoteSeq', 'operationSeq']) { const cur = readStore(BACKUP[k], {}) || {}; for (const [d, n] of Object.entries(data[k] || {})) cur[d] = Math.max(Number(cur[d]) || 0, Number(n) || 0); localStorage.setItem(BACKUP[k], JSON.stringify(cur)); }
+      for (const k of ['quoteSeq', 'operationSeq', 'receiptSeq']) { const cur = readStore(BACKUP[k], {}) || {}; for (const [d, n] of Object.entries(data[k] || {})) cur[d] = Math.max(Number(cur[d]) || 0, Number(n) || 0); localStorage.setItem(BACKUP[k], JSON.stringify(cur)); }
       state.quotes = readStore(BACKUP.quotes, []).filter(x => x && x.id).map(normalizeQuote); renderQuotes();
       window.EpayOperations?.reload(); window.EpayClients?.reload(); reload(); window.EpaySync?.changed();
       el('backupStatus').textContent = `Import terminé : ${q.added} devis, ${o.added} opérations et ${c.added} clients ajoutés, les autres mis à jour s’ils étaient plus récents.`;

@@ -82,3 +82,60 @@ test('réception : montant en devise à recevoir pour remettre un montant en ari
     assert.ok(P.receive(need - 0.01, base, D).payout < target, `${need} est le minimum pour ${target}`);
   }
 });
+
+// Frais séparés : la commission du palier (en ariary) et les frais divers, calculés par le moteur.
+const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg} : ${a} ≠ ${b}`);
+
+test('envoi : commission HELPEO + frais divers = frais de service, total inchangé (contrôle 766,32 EUR)', () => {
+  // Espèces / Mobile au taux client 5 211,95 : total 4 541 000 MGA, commission 2,99 %.
+  const cash = P.client(766.32, 5211.95, 'cash', D);
+  assert.equal(cash.total, 4541000);
+  assert.equal(cash.percent, 2.99);
+  assert.equal(cash.commissionMGA, 119421); // 22,912968 EUR × 5 211,95
+  assert.equal(Math.round(cash.otherFeesMGA), 427557);
+  near(cash.commissionMGA + cash.otherFeesMGA, cash.serviceFeesMGA, 'espèces');
+  // Banque : même commission, frais divers sans les frais d'espèces.
+  const bank = P.client(766.32, 5211.95, 'bank', D);
+  assert.equal(bank.total, 4430000);
+  assert.equal(bank.commissionMGA, 119421);
+  assert.equal(Math.round(bank.otherFeesMGA), 316557);
+  near(bank.commissionMGA + bank.otherFeesMGA, bank.serviceFeesMGA, 'banque');
+  assert.equal(Math.round(cash.otherFeesMGA - bank.otherFeesMGA), cash.total - bank.total);
+});
+
+test('envoi : séparation sur tous les paliers et les deux modes', () => {
+  for (const rate of [4584.9, 5053.77, 5211.95, 5356.22]) {
+    for (const amount of [1, 49.5, 200, 350, 350.99, 351, 500, 501, 766.32, 1000, 2500, 12000]) {
+      for (const mode of ['bank', 'cash']) {
+        const t = P.client(amount, rate, mode, D), tag = `${amount} ${mode} à ${rate}`;
+        assert.equal(t.commissionMGA, Math.round(amount * t.percent / 100 * rate), tag);
+        assert.ok(Number.isInteger(t.commissionMGA) && t.otherFeesMGA >= 0, tag);
+        near(t.commissionMGA + t.otherFeesMGA, t.serviceFeesMGA, tag);
+        near(t.convertedMGA + t.serviceFeesMGA, t.total, tag);
+      }
+    }
+  }
+  assert.equal(P.client(300, 5211.95, 'cash', D).percent, 4.99);
+  assert.equal(P.client(300, 5211.95, 'cash', D).commissionMGA, 78023);
+  assert.equal(P.client(400, 5211.95, 'bank', D).commissionMGA, 83183);
+});
+
+test('réception : commission HELPEO + frais divers = marge, montant remis inchangé', () => {
+  const r = P.receive(1000, 1 / 0.0001950345, D);
+  assert.equal(r.payout, 4782600);
+  assert.equal(r.commissionMGA, Math.round(r.grossMGA * 0.0299));
+  assert.equal(r.commissionMGA, 147410);
+  assert.equal(Math.round(r.otherFeesMGA), 84); // arrondi du montant remis à la centaine inférieure
+  near(r.commissionMGA + r.otherFeesMGA, r.marginMGA, '1 000 EUR');
+  const ctrl = P.receive(766.32, 5127.3, D);
+  assert.deepEqual([ctrl.payout, ctrl.commissionMGA, Math.round(ctrl.otherFeesMGA), Math.round(ctrl.marginMGA)], [3665000, 112963, 68, 113031]);
+  for (const base of [4584.9, 5127.3, 5300]) {
+    for (const amount of [1, 120, 350, 351, 500, 501, 766.32, 1000, 9999.99]) {
+      const x = P.receive(amount, base, D), tag = `${amount} à ${base}`;
+      assert.equal(x.payout, Math.floor(amount * x.rate / 100 + 1e-9) * 100, tag);
+      assert.ok(Number.isInteger(x.commissionMGA) && x.otherFeesMGA >= 0 && x.otherFeesMGA < D.receiveRoundTo + 1, tag);
+      near(x.commissionMGA + x.otherFeesMGA, x.marginMGA, tag);
+      near(x.payout + x.marginMGA, x.grossMGA, tag);
+    }
+  }
+});

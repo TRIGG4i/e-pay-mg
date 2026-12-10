@@ -87,10 +87,13 @@
           <div class="result-label">Total client</div>
           <div class="result-total"><strong id="clientTotal">—</strong><span>MGA</span></div>
           <div class="result-meta">
-            <div class="meta-item"><span>Taux appliqué</span><strong id="clientRateMeta">—</strong></div>
-            <div class="meta-item"><span>Frais de service</span><strong id="clientFeesMeta">—</strong></div>
+            <div class="meta-item"><span>Frais divers</span><strong id="clientOtherMeta">—</strong></div>
+            <div class="meta-item"><span>Commission HELPEO</span><strong id="clientCommissionMeta">—</strong></div>
           </div>
-          <button class="primary" id="openQuote"><svg class="icon sm"><use href="#i-file"/></svg><span id="openQuoteLabel">Créer un devis</span></button>
+          <div class="result-actions">
+            <button class="primary" type="button" id="openQuote"><svg class="icon sm"><use href="#i-file"/></svg><span id="openQuoteLabel">Créer un devis</span></button>
+            <button class="primary ghost" type="button" id="openReceipt"><svg class="icon sm"><use href="#i-receipt"/></svg>Créer un reçu</button>
+          </div>
         </div>
         <button type="button" class="text-btn" id="cancelQuoteEdit" hidden>Annuler la modification du devis</button>
 
@@ -119,12 +122,13 @@
           <div class="result-label">À remettre au client</div>
           <div class="result-total"><strong id="receivePayout">—</strong><span>MGA</span></div>
           <div class="result-meta">
-            <div class="meta-item"><span>Taux client</span><strong id="receiveRateMeta">—</strong></div>
-            <div class="meta-item"><span>Commission incluse</span><strong id="receivePercentMeta">—</strong></div>
+            <div class="meta-item"><span>Frais divers</span><strong id="receiveOtherMeta">—</strong></div>
+            <div class="meta-item"><span>Commission HELPEO</span><strong id="receiveCommissionMeta">—</strong></div>
           </div>
           <div class="result-actions">
             <button class="primary" type="button" id="copyReceive"><svg class="icon sm"><use href="#i-copy"/></svg>Copier</button>
             <button class="primary ghost" type="button" id="whatsappReceive"><svg class="icon sm"><use href="#i-whatsapp"/></svg>WhatsApp</button>
+            <button class="primary ghost wide" type="button" id="openReceiveReceipt"><svg class="icon sm"><use href="#i-receipt"/></svg>Créer un reçu</button>
           </div>
         </div>
         <div class="inline-status"><span class="status-dot" id="receiveDot"></span><span id="receiveStatus">Taux de référence</span></div>
@@ -143,7 +147,7 @@
             <div class="detail-row"><span>Taux VISA de base</span><strong id="receiveVisaBase">—</strong></div>
             <div class="detail-row"><span>Taux VISA avec frais</span><strong id="receiveVisaRate">—</strong></div>
             <div class="detail-row"><span>Valeur au taux VISA</span><strong id="receiveGross">—</strong></div>
-            <div class="detail-row"><span>Commission HELPEO</span><strong id="receiveMargin">—</strong></div>
+            <div class="detail-row"><span>Marge HELPEO</span><strong id="receiveMargin">—</strong></div>
           </div></div>
         </details>
       </section>
@@ -191,10 +195,10 @@
     </section>
 
     <section class="view" id="quotesView">
-      <div class="section-eyebrow">Devis clients</div>
+      <div class="section-eyebrow">Devis et reçus</div>
       <section class="card">
-        <div class="card-head"><div><h2>Devis</h2><p>À transformer en opération ; taux actualisable</p></div><button class="icon-button" id="newQuoteTop" aria-label="Nouveau devis"><svg class="icon sm"><use href="#i-plus"/></svg></button></div>
-        <div class="list-tools"><input id="quoteSearch" type="search" placeholder="Client, numéro, montant…" autocomplete="off" aria-label="Rechercher un devis" /><select id="quoteFilter" aria-label="Filtrer les devis"><option value="all">Tous</option><option value="open">En attente</option><option value="done">Devenus opération</option></select></div>
+        <div class="card-head"><div><h2>Devis et reçus</h2><p>Devis à transformer en opération ; reçus des opérations validées</p></div><button class="icon-button" id="newQuoteTop" aria-label="Nouveau devis"><svg class="icon sm"><use href="#i-plus"/></svg></button></div>
+        <div class="list-tools"><input id="quoteSearch" type="search" placeholder="Client, numéro, montant…" autocomplete="off" aria-label="Rechercher un devis ou un reçu" /><select id="quoteFilter" aria-label="Filtrer les devis et les reçus"><option value="all">Tous</option><option value="open">Devis en attente</option><option value="done">Devenus opération</option><option value="receipts">Reçus</option></select></div>
         <p class="list-summary" id="quoteSummary"></p>
         <div id="quotesContainer"></div>
       </section>
@@ -335,11 +339,11 @@
             <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14.75" fill="#0F7560"/><path d="M21 17.5V46.5M43 17.5V46.5" stroke="#fff" stroke-width="7.5" stroke-linecap="round"/><path d="M21 27.75Q32 43.75 43 27.75" fill="none" stroke="#FF7A50" stroke-width="7.5" stroke-linecap="round"/></svg>
             <div><strong id="previewBrand">HELP<span class="brand-eo">EO</span></strong><span id="previewSlogan">Besoin d’aide&#8239;? On est là</span></div>
           </div>
-          <div class="preview-ref"><span class="preview-doc">Devis</span><strong id="previewNumber">—</strong><span id="previewDate">—</span></div>
+          <div class="preview-ref"><span class="preview-doc" id="previewDoc">Devis</span><strong id="previewNumber">—</strong><span id="previewDate">—</span></div>
         </div>
         <div class="preview-client"><span>Client</span><strong id="previewClient">Client non renseigné</strong><p class="preview-client-info" id="previewClientInfo" hidden></p></div>
         <div class="preview-table" id="previewTable"></div>
-        <div class="preview-total"><span>Total</span><strong id="previewTotal">—</strong></div>
+        <div class="preview-total"><span id="previewTotalLabel">Total</span><strong id="previewTotal">—</strong></div>
         <p class="preview-note" id="previewNote"></p>
         <p class="preview-legal" id="previewLegal"></p>
       </article>
@@ -352,11 +356,11 @@
         <button class="action-btn light" id="exportQuoteImage" type="button"><svg class="icon sm"><use href="#i-image"/></svg>Image</button>
         <button class="action-btn light" id="printQuote" type="button"><svg class="icon sm"><use href="#i-print"/></svg>PDF</button>
       </div>
-      <div class="sheet-actions">
+      <div class="sheet-actions" id="quoteShareActions">
         <button class="action-btn light" id="whatsappQuote" type="button"><svg class="icon sm"><use href="#i-whatsapp"/></svg>WhatsApp</button>
         <button class="action-btn light" id="quoteOperationBtn" type="button"><svg class="icon sm"><use href="#i-transfer"/></svg><span id="quoteOperationLabel">Créer l’opération</span></button>
       </div>
-      <button class="text-btn danger" id="deleteCurrentQuote" type="button" hidden><svg class="icon sm"><use href="#i-trash"/></svg>Supprimer ce devis</button>
+      <button class="text-btn danger" id="deleteCurrentQuote" type="button" hidden><svg class="icon sm"><use href="#i-trash"/></svg><span id="deleteCurrentQuoteLabel">Supprimer ce devis</span></button>
     </section>
   </div>
 

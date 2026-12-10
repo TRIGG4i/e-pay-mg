@@ -57,10 +57,14 @@
     const cashFee = roundUp(bankTotal * c.cashFeePercent / 100, 100);
     const cashTotal = roundUp(bankTotal + cashFee, c.roundTo);
     const total = mode === 'cash' ? cashTotal : bankTotal;
-    const convertedMGA = amount * rate;
+    const convertedMGA = amount * rate, serviceFeesMGA = Math.max(0, total - convertedMGA);
+    // Frais de service séparés : la commission du palier convertie au taux client (à l'ariary près),
+    // et les frais divers, le reste (frais bancaires, frais de carte, espèces, arrondis). Somme = frais de service.
+    const commissionMGA = Math.min(Math.round(commission * rate), Math.floor(serviceFeesMGA));
     return {
       rate, percent, commission, bankCurrencyFee, foreignSubtotal, mgaSubtotal, visaFee, bankTotal, cashFee, cashTotal, total,
-      convertedMGA, serviceFeesMGA: Math.max(0, total - convertedMGA), includedFeesCurrency: Math.max(0, (total - convertedMGA) / rate)
+      convertedMGA, serviceFeesMGA, commissionMGA, otherFeesMGA: serviceFeesMGA - commissionMGA,
+      includedFeesCurrency: Math.max(0, (total - convertedMGA) / rate)
     };
   }
 
@@ -88,7 +92,8 @@
 
   // Réception : HELPEO reçoit `amount` en devise pour le client et lui remet des ariary.
   // Taux VISA inverse moins les frais bancaires (5 127,30 / 1,04 = 4 930,09), puis la commission du
-  // palier, incluse dans le taux : le client ne voit qu'un taux et le montant remis (arrondi en dessous).
+  // palier, incluse dans le taux. Montant remis arrondi en dessous ; la marge (valeur au taux VISA moins le
+  // montant remis) se sépare en commission HELPEO et frais divers (l'arrondi), affichés au client.
   function receiveVisaRate(base, cfg) { return base > 0 ? base / (1 + config(cfg).receiveVisaFeePercent / 100) : NaN; }
   function receive(amount, base, cfg) {
     const c = config(cfg), visaRate = receiveVisaRate(base, c);
@@ -96,8 +101,11 @@
     const percent = commissionPercent(amount, c);
     const rate = visaRate * (1 - percent / 100);
     const payout = roundDown(amount * rate, c.receiveRoundTo);
-    const grossMGA = amount * visaRate;
-    return { base, visaRate, percent, rate, payout, grossMGA, marginMGA: grossMGA - payout };
+    const grossMGA = amount * visaRate, marginMGA = grossMGA - payout;
+    // Marge séparée : la commission, part du palier dans la valeur au taux VISA (à l'ariary près), et les
+    // frais divers, le reste de la marge (l'arrondi du montant remis). Somme = marge.
+    const commissionMGA = Math.min(Math.round(grossMGA * percent / 100), Math.floor(marginMGA));
+    return { base, visaRate, percent, rate, payout, grossMGA, marginMGA, commissionMGA, otherFeesMGA: marginMGA - commissionMGA };
   }
   // Montant à recevoir (en devise, au centime supérieur) pour remettre au moins `target` MGA.
   function receiveForPayout(target, base, cfg) {

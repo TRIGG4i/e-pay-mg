@@ -66,6 +66,21 @@ test('numéros de devis et d’opération : uniques, au-dessus des numéros déj
   } finally { done(); }
 });
 
+test('numéros des reçus : suite propre, sans décaler celle des devis', () => {
+  const { store, done } = fresh();
+  try {
+    store.push([{ coll: 'quotes', id: 'q1', data: { id: 'q1', number: 'DV-20261210-002' } }], 'A');
+    store.push([{ coll: 'quotes', id: 'r1', data: { id: 'r1', doc: 'receipt', number: 'RC-20261210-005' } }], 'A');
+    assert.equal(store.allocate('quote', '20261210'), 3, 'les reçus ne comptent pas dans les devis');
+    assert.equal(store.allocate('receipt', '20261210'), 6, 'au-dessus du dernier reçu');
+    assert.equal(store.allocate('receipt', '20261210'), 7);
+    assert.equal(store.allocate('quote', '20261210'), 4);
+    store.mergeSeqs({ receipt: { 20261210: 30 } });
+    assert.equal(store.allocate('receipt', '20261210'), 31);
+    assert.equal(store.seqs().receipt['20261210'], 31);
+  } finally { done(); }
+});
+
 test('sauvegarde quotidienne de la base', () => {
   const { store, done } = fresh();
   try {

@@ -21,7 +21,7 @@
     // Bénéfice : compté à l'exécution, au débit réellement enregistré.
     const sent = live.filter(O.isSent).map(o => ({ o, date: String(o.execution?.date || o.updatedAt || ''), profit: O.figures(o).profit }));
     const open = ops.filter(O.isOpen);
-    const openQuotes = state.quotes.filter(q => q.number && !q.operationId);
+    const openQuotes = state.quotes.filter(q => q.number && !q.operationId && !isReceipt(q));
     const now = new Date(), months = [];
     for (let k = 5; k >= 0; k--) { const d = new Date(now.getFullYear(), now.getMonth() - k, 1); months.push({ key: monthKey(d), label: MONTHS[d.getMonth()], long: `${MONTHS_LONG[d.getMonth()]} ${d.getFullYear()}` }); }
     for (const m of months) {

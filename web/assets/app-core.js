@@ -4,7 +4,7 @@ const P = window.EpayPricing;
 
 // Émetteur, documents et tarifs : valeurs d'origine, remplacées par Réglages (settings.js).
 const OFFICE = { name: 'HELPEO', slogan: 'Besoin d’aide\u202f? On est là', legal: 'HELPEO, un service de PREST OFFICE SARL', phone: '', email: '', address: '', nif: '', stat: '', mvola: '', orange: '', airtel: '', bankHolder: '', bankName: '', rib: '' };
-const DOCS = { prefixes: { quote: 'DV', operation: 'OP' }, quoteValidityDays: 0, quoteNote: 'Montant tout compris, à régler en totalité avant l’exécution.' };
+const DOCS = { prefixes: { quote: 'DV', operation: 'OP', receipt: 'RC' }, quoteValidityDays: 0, quoteNote: 'Montant tout compris, à régler en totalité avant l’exécution.', receiptNote: 'Opération validée par le client.' };
 // Monogramme HELPEO en ligne (aperçu et impression) : même dessin que assets/helpeo-mark-v2.svg, à plat.
 const BRAND_MARK = '<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14.75" fill="#0F7560"/><circle cx="21" cy="18.75" r="4.5" fill="#fff"/><circle cx="43" cy="18.75" r="4.5" fill="#fff"/><path d="M21 30.75V46.5M43 30.75V46.5" stroke="#fff" stroke-width="7.5" stroke-linecap="round"/><path d="M21 30.75Q32 48.75 43 30.75" fill="none" stroke="#FF7A50" stroke-width="7.5" stroke-linecap="round"/></svg>';
 let TARIFS = { ...P.DEFAULTS, tiers: P.DEFAULTS.tiers.map(t => ({ ...t })) };
@@ -63,7 +63,8 @@ const state = {
   debitMode: savedMode === 'direct' || savedMode === 'foreign' ? savedMode : null,
   base: savedRates.base, receive: savedRates.receive, ratesAt: savedRates.at, ratesSource: savedRates.source, ratesBusy: false,
   quotes: readStore('epayQuotesV2', []).filter(q => q && q.id).map(normalizeQuote),
-  editingQuoteId: null, editingQuoteBase: null, draftNumber: null, draftId: null, pendingQuoteId: null, prefill: null, nextPrefill: null
+  editingQuoteId: null, editingQuoteBase: null, draftNumber: null, draftId: null, pendingQuoteId: null, prefill: null, nextPrefill: null,
+  sheetDoc: 'quote', sheetFlow: 'out' // fiche ouverte : devis ou reçu, envoi ou réception
 };
 
 const baseRate = cur => (MANUAL_BASE[cur] > 0 ? MANUAL_BASE[cur] : Number(state.base[cur]) || P.FALLBACK_BASE[cur]);
@@ -136,25 +137,28 @@ function updateClient() {
   $$('[data-transfer-type]').forEach(b => b.classList.toggle('active', b.dataset.transferType === state.transferType));
   $('commissionChip').textContent = 'Frais inclus';
   $('clientTotal').textContent = t ? fmtNumber(t.total, 0) : '—';
-  $('clientRateMeta').textContent = t ? `1 ${state.currency} = ${fmtNumber(t.rate, 2)} MGA` : '—';
-  $('clientFeesMeta').textContent = t ? fmtMGA(t.serviceFeesMGA, 0) : '—';
+  // Le taux est dans le bandeau du haut : la carte sépare les frais divers et la commission HELPEO (moteur).
+  $('clientOtherMeta').textContent = t ? fmtMGA(t.otherFeesMGA, 0) : '—';
+  $('clientCommissionMeta').textContent = t ? `${fmtNumber(t.percent, 2)} % · ${fmtMGA(t.commissionMGA, 0)}` : '—';
   const budget = parseInput('budgetAmount'), rate = clientRateFor(state.currency);
   $('budgetBank').textContent = fmtCurrency(P.maxFromBudget(budget, rate, 'bank', TARIFS), state.currency, 0);
   $('budgetCash').textContent = fmtCurrency(P.maxFromBudget(budget, rate, 'cash', TARIFS), state.currency, 0);
   const pending = state.quotes.find(q => q.id === state.pendingQuoteId);
   if (state.pendingQuoteId && !pending) state.pendingQuoteId = null;
   $('openQuoteLabel').textContent = pending ? `Mettre à jour le devis ${pending.number}` : state.nextPrefill?.name ? `Créer un devis pour ${state.nextPrefill.name}` : 'Créer un devis';
+  $('openQuote').parentElement.classList.toggle('stack', Boolean(pending || state.nextPrefill?.name)); // libellé long : l'un sous l'autre
   $('cancelQuoteEdit').hidden = !pending && !state.nextPrefill;
   $('cancelQuoteEdit').textContent = pending ? 'Annuler la modification du devis' : 'Annuler le devis pour ce client';
   if ($('quoteSheet').classList.contains('open') && !state.editingQuoteBase) renderDraftPreview();
 }
-// Réception : la commission du palier est dans le taux ; le client voit le taux et le montant remis.
+// Réception : la commission du palier est dans le taux ; la carte montre le montant remis, les frais divers
+// (l'arrondi du montant remis) et la commission HELPEO, séparés par le moteur.
 function updateReceive() {
   const amount = parseInput('receiveAmount'), r = calcReceive(amount, state.currency), cur = state.currency;
   const set = (id, v) => { $(id).textContent = v; };
   set('receivePayout', r ? fmtNumber(r.payout, 0) : '—');
-  set('receiveRateMeta', r ? `1 ${cur} = ${fmtNumber(r.rate, 2)} MGA` : '—');
-  set('receivePercentMeta', r ? `${fmtNumber(r.percent, 2)} %` : '—');
+  set('receiveOtherMeta', r ? fmtMGA(r.otherFeesMGA, 0) : '—');
+  set('receiveCommissionMeta', r ? `${fmtNumber(r.percent, 2)} % · ${fmtMGA(r.commissionMGA, 0)}` : '—');
   set('receiveVisaBase', `${fmtNumber(receiveBase(cur), 2)} MGA`);
   set('receiveVisaRate', `${fmtNumber(P.receiveVisaRate(receiveBase(cur), TARIFS), 2)} MGA (frais ${fmtNumber(TARIFS.receiveVisaFeePercent, 2)} %)`);
   set('receiveGross', r ? fmtMGA(r.grossMGA, 0) : '—');
@@ -209,7 +213,14 @@ function setView(view) {
   window.scrollTo({ top: 0 });
 }
 
-// ---------- Devis ----------
+// ---------- Devis et reçus ----------
+// Un reçu (doc: 'receipt') est rangé avec les devis : même fiche, même liste, numérotation propre.
+// flow: 'in' : reçu de réception (devise reçue de l'étranger, ariary remis au client).
+const isReceipt = q => q?.doc === 'receipt';
+const isInReceipt = q => isReceipt(q) && q.flow === 'in';
+const docKind = q => (isReceipt(q) ? 'receipt' : 'quote');
+const docWord = q => (isReceipt(q) ? 'Reçu' : 'Devis');
+const DOC_SEQ = { quote: 'epayQuoteSequenceV2', receipt: 'epayReceiptSequenceV1' };
 function quoteMode(q) { return q.transferType === 'cash' ? 'Espèces / Mobile Money' : 'Dépôt bancaire'; }
 const quoteDate = q => q.ratedAt || q.createdAt;
 function normalizeQuote(q) {
@@ -223,22 +234,25 @@ function normalizeQuote(q) {
     validUntil: q.validUntil || createdAt, convertedMGA,
     serviceFeesMGA: has(q.serviceFeesMGA) ? Number(q.serviceFeesMGA) : Math.max(0, totalMGA - convertedMGA),
     baseRate: Number(q.baseRate) || (rate > 0 ? rate / (1 + TARIFS.clientVisaFeePercent / 100) : 0),
-    client: q.client || '', phone: q.phone || '', address: q.address || '', note: q.note || ''
+    client: q.client || '', phone: q.phone || '', address: q.address || '', note: q.note || '',
+    // Frais séparés (moteur) : absents des anciens devis, qui gardent leur ligne « Frais de service ».
+    ...(has(q.commissionMGA) && has(q.otherFeesMGA) ? { commissionMGA: Number(q.commissionMGA), otherFeesMGA: Number(q.otherFeesMGA) } : {})
   };
 }
-// Le numéro n'est consommé qu'à l'enregistrement : ouvrir puis fermer un devis ne crée pas de trou.
-function nextQuoteNumber({ consume = false } = {}) {
-  const key = dayKey(), store = 'epayQuoteSequenceV2', data = readStore(store, {}) || {};
-  const used = state.quotes.map(q => String(q.number || '')).filter(n => n.includes(`-${key}-`)).map(n => Number(n.split('-').pop()) || 0);
+// Le numéro n'est consommé qu'à l'enregistrement : ouvrir puis fermer un devis ou un reçu ne crée pas de trou.
+function nextDocNumber(kind = 'quote', { consume = false } = {}) {
+  const key = dayKey(), store = DOC_SEQ[kind] || DOC_SEQ.quote, data = readStore(store, {}) || {};
+  const used = state.quotes.filter(q => docKind(q) === kind).map(q => String(q.number || '')).filter(n => n.includes(`-${key}-`)).map(n => Number(n.split('-').pop()) || 0);
   const n = Math.max(Number(data[key]) || 0, 0, ...used) + 1;
   if (consume) { data[key] = n; try { localStorage.setItem(store, JSON.stringify(data)); } catch {} }
-  return docNumber('quote', key, n);
+  return docNumber(kind, key, n);
 }
-// Connecté : le serveur attribue le numéro (aucun doublon entre appareils) ; sinon, compteur local.
-async function allocateQuoteNumber() {
-  const local = nextQuoteNumber(), key = dayKey();
-  if (window.EpaySync?.enabled()) try { return docNumber('quote', key, await EpaySync.number('quote', key, Number(local.split('-').pop()) || 1)); } catch { /* hors ligne : compteur local */ }
-  return nextQuoteNumber({ consume: true });
+// Connecté : le serveur attribue le numéro (aucun doublon entre appareils) ; sinon, compteur local
+// (aussi pour les reçus tant que le serveur ne connaît pas ce type de numéro).
+async function allocateDocNumber(kind = 'quote') {
+  const local = nextDocNumber(kind), key = dayKey();
+  if (window.EpaySync?.enabled()) try { return docNumber(kind, key, await EpaySync.number(kind, key, Number(local.split('-').pop()) || 1)); } catch { /* hors ligne : compteur local */ }
+  return nextDocNumber(kind, { consume: true });
 }
 // Montants d'un devis calculés aux taux et tarifs actuels.
 function quoteFigures(amount, currency, transferType) {
@@ -247,33 +261,63 @@ function quoteFigures(amount, currency, transferType) {
   const today = isoDate();
   return {
     amount, currency, transferType, rate: t.rate, baseRate: baseRate(currency), manualRate: MANUAL_BASE[currency] > 0,
-    totalMGA: t.total, convertedMGA: t.convertedMGA, serviceFeesMGA: t.serviceFeesMGA, includedFeesCurrency: t.includedFeesCurrency,
-    commissionPercent: t.percent, bankTotal: t.bankTotal, cashTotal: t.cashTotal, ratedAt: today, validUntil: addDays(today, DOCS.quoteValidityDays)
+    totalMGA: t.total, convertedMGA: t.convertedMGA, serviceFeesMGA: t.serviceFeesMGA, commissionMGA: t.commissionMGA, otherFeesMGA: t.otherFeesMGA,
+    includedFeesCurrency: t.includedFeesCurrency, commissionPercent: t.percent, bankTotal: t.bankTotal, cashTotal: t.cashTotal, ratedAt: today, validUntil: addDays(today, DOCS.quoteValidityDays)
+  };
+}
+// Reçu de réception, montants du moteur. Taux imprimé : celui du bandeau (taux VISA, frais compris),
+// pour que la valeur au taux VISA moins la commission et les frais divers donne le montant remis.
+function receiveFigures(amount, currency) {
+  const r = calcReceive(amount, currency);
+  if (!r) return null;
+  const today = isoDate();
+  return {
+    flow: 'in', amount, currency, rate: r.visaRate, clientRate: r.rate, baseRate: receiveBase(currency), manualRate: MANUAL_RECEIVE[currency] > 0,
+    totalMGA: r.payout, payoutMGA: r.payout, convertedMGA: r.grossMGA, marginMGA: r.marginMGA, serviceFeesMGA: r.marginMGA,
+    commissionMGA: r.commissionMGA, otherFeesMGA: r.otherFeesMGA, commissionPercent: r.percent, ratedAt: today, validUntil: today
   };
 }
 function quoteFields() {
   return { client: $('quoteClient').value.trim(), phone: $('quotePhone').value.trim(), address: $('quoteAddress').value.trim(), note: $('quoteNote').value.trim() };
 }
+function draftFigures() {
+  const cur = state.currency, empty = { amount: 0, currency: cur, totalMGA: 0, convertedMGA: 0, serviceFeesMGA: 0, ratedAt: isoDate() };
+  if (state.sheetDoc === 'receipt' && state.sheetFlow === 'in') return receiveFigures(parseInput('receiveAmount'), cur) || { ...empty, flow: 'in', rate: P.receiveVisaRate(receiveBase(cur), TARIFS) };
+  return quoteFigures(parseInput('clientAmount'), cur, state.transferType) || { ...empty, transferType: state.transferType, rate: clientRateFor(cur) };
+}
 function currentDraft() {
   const b = state.editingQuoteBase;
   if (b) return { ...b, ...quoteFields() };
-  const figures = quoteFigures(parseInput('clientAmount'), state.currency, state.transferType)
-    || { amount: 0, currency: state.currency, transferType: state.transferType, rate: clientRateFor(state.currency), totalMGA: 0, convertedMGA: 0, serviceFeesMGA: 0, ratedAt: isoDate() };
-  const createdAt = isoDate();
+  const createdAt = isoDate(), receipt = state.sheetDoc === 'receipt';
   if (!state.draftId) state.draftId = makeId();
-  return { id: state.draftId, number: state.draftNumber || nextQuoteNumber(), createdAt, validUntil: addDays(createdAt, DOCS.quoteValidityDays), ...figures, clientId: state.prefill?.id, ...quoteFields() };
+  return {
+    id: state.draftId, number: state.draftNumber || nextDocNumber(state.sheetDoc), createdAt, validUntil: addDays(createdAt, DOCS.quoteValidityDays), ...draftFigures(),
+    ...(receipt ? { doc: 'receipt', flow: state.sheetFlow === 'in' ? 'in' : 'out', validUntil: createdAt } : {}), clientId: state.prefill?.id, ...quoteFields()
+  };
 }
 function validityText(q) {
   return !q.validUntil || q.validUntil <= quoteDate(q) ? 'valable ce jour' : `valable jusqu’au ${displayDate(q.validUntil)}`;
 }
-function quoteRows(q) {
+// Frais divers puis commission HELPEO (valeurs du moteur, enregistrées) ; un ancien devis sans ces champs
+// garde sa ligne unique « Frais de service ».
+function feeRows(q, otherDetail = '') {
+  if (!(Number.isFinite(q.commissionMGA) && Number.isFinite(q.otherFeesMGA))) return [{ label: 'Frais de service', detail: otherDetail, value: fmtMGA(q.serviceFeesMGA, 0) }];
+  const pct = Number(q.commissionPercent);
   return [
-    { label: 'Montant en devise', detail: '', value: fmtCurrency(q.amount, q.currency, 2) },
-    { label: 'Taux appliqué', detail: `1 ${q.currency}`, value: `${fmtNumber(q.rate, 2)} MGA` },
-    { label: 'Équivalent en ariary', detail: '', value: fmtMGA(q.convertedMGA, 0) },
-    { label: 'Frais de service', detail: quoteMode(q), value: fmtMGA(q.serviceFeesMGA, 0) }
+    { label: 'Frais divers', detail: otherDetail, value: fmtMGA(q.otherFeesMGA, 0) },
+    { label: 'Commission HELPEO', detail: Number.isFinite(pct) && pct > 0 ? `${fmtNumber(pct, 2)} %` : '', value: fmtMGA(q.commissionMGA, 0) }
   ];
 }
+function quoteRows(q) {
+  const amount = { label: isInReceipt(q) ? 'Montant reçu' : 'Montant en devise', detail: '', value: fmtCurrency(q.amount, q.currency, 2) };
+  const rate = { label: 'Taux appliqué', detail: `1 ${q.currency}`, value: `${fmtNumber(q.rate, 2)} MGA` };
+  const converted = { label: 'Équivalent en ariary', detail: '', value: fmtMGA(q.convertedMGA, 0) };
+  if (isInReceipt(q)) return [amount, rate, ...feeRows(q)];
+  if (isReceipt(q)) return [amount, converted, ...feeRows(q), { label: 'Mode de règlement', detail: '', value: quoteMode(q) }];
+  return [amount, rate, converted, ...feeRows(q, quoteMode(q))];
+}
+const totalLabel = q => (isInReceipt(q) ? 'Montant remis' : isReceipt(q) ? 'Total client' : 'Total');
+const docNote = q => q.note || (isReceipt(q) ? DOCS.receiptNote : DOCS.quoteNote);
 // Coordonnées de règlement renseignées dans Réglages › Règlement.
 function paymentLines() {
   const o = OFFICE, lines = [];
@@ -286,39 +330,49 @@ function paymentLines() {
 function officeLine() { return [OFFICE.phone, OFFICE.email].filter(Boolean).join(' · '); }
 function fillPreview(q) {
   $('previewBrand').innerHTML = brandHTML(OFFICE.name);
+  $('previewDoc').textContent = docWord(q);
   $('previewNumber').textContent = q.number;
-  $('previewDate').textContent = `${quoteDate(q) !== q.createdAt ? 'Taux du' : 'Émis le'} ${displayDate(quoteDate(q))} · ${validityText(q)}`;
+  $('previewDate').textContent = isReceipt(q) ? `Émis le ${displayDate(quoteDate(q))}` : `${quoteDate(q) !== q.createdAt ? 'Taux du' : 'Émis le'} ${displayDate(quoteDate(q))} · ${validityText(q)}`;
   $('previewClient').textContent = q.client || 'Client non renseigné';
   const info = [q.phone, q.address].filter(Boolean).join(' · ');
   $('previewClientInfo').textContent = info; $('previewClientInfo').hidden = !info;
   $('previewTable').innerHTML = quoteRows(q).map(r => `<div class="preview-line"><div><span>${escapeHTML(r.label)}</span><strong>${escapeHTML(r.detail)}</strong></div><strong>${escapeHTML(r.value)}</strong></div>`).join('');
+  $('previewTotalLabel').textContent = totalLabel(q);
   $('previewTotal').textContent = fmtMGA(q.totalMGA, 0);
-  $('previewNote').textContent = q.note || DOCS.quoteNote;
+  $('previewNote').textContent = docNote(q);
   $('previewSlogan').textContent = OFFICE.slogan || '';
   $('previewLegal').textContent = OFFICE.legal || '';
 }
 function renderDraftPreview() { fillPreview(currentDraft()); }
+// Reçu : ni « Taux du jour », ni « Modifier le calcul », ni opération à créer (l'opération est déjà validée).
 function setQuoteButtons(q) {
-  const saved = Boolean(q && state.quotes.some(x => x.id === q.id));
-  $('quoteSavedActions').hidden = !saved;
+  const saved = Boolean(q && state.quotes.some(x => x.id === q.id)), receipt = state.sheetDoc === 'receipt';
+  $('quoteSavedActions').hidden = !saved || receipt;
   $('deleteCurrentQuote').hidden = !saved;
+  $('deleteCurrentQuoteLabel').textContent = receipt ? 'Supprimer ce reçu' : 'Supprimer ce devis';
+  $('quoteOperationBtn').hidden = receipt;
+  $('quoteShareActions').classList.toggle('single', receipt);
   $('quoteOperationLabel').textContent = q?.operationId && window.EpayOperations?.get(q.operationId) ? 'Voir l’opération' : 'Créer l’opération';
 }
-function openQuote(q = null, prefill = null) {
+// kind / flow : nouveau document (devis ou reçu, envoi ou réception) ; un document existant garde les siens.
+function openQuote(q = null, prefill = null, kind = 'quote', flow = 'out') {
   state.prefill = prefill || (q ? null : state.nextPrefill);
   state.nextPrefill = null; state.draftId = null;
+  state.sheetDoc = q ? docKind(q) : kind === 'receipt' ? 'receipt' : 'quote';
+  state.sheetFlow = (q ? q.flow : flow) === 'in' && state.sheetDoc === 'receipt' ? 'in' : 'out';
+  const receipt = state.sheetDoc === 'receipt';
   if (q) {
     state.editingQuoteId = q.id; state.editingQuoteBase = { ...q }; state.draftNumber = q.number;
     $('quoteClient').value = q.client || ''; $('quotePhone').value = q.phone || ''; $('quoteAddress').value = q.address || ''; $('quoteNote').value = q.note || '';
-    $('quoteSheetTitle').textContent = `Devis ${q.number}`;
-    const stale = !q.operationId && quoteDate(q) < isoDate();
+    $('quoteSheetTitle').textContent = `${docWord(q)} ${q.number}`;
+    const stale = !receipt && !q.operationId && quoteDate(q) < isoDate();
     $('quoteSheetSub').textContent = stale ? `Taux du ${displayDate(quoteDate(q))} : touche « Taux du jour » avant de l’envoyer.` : 'Modifie le client ou la note, puis enregistre.';
   } else {
     const p = state.prefill;
     state.editingQuoteId = null; state.editingQuoteBase = null; state.draftNumber = null;
     $('quoteClient').value = p?.name || ''; $('quotePhone').value = p?.phone || ''; $('quoteAddress').value = p?.address || ''; $('quoteNote').value = '';
-    $('quoteSheetTitle').textContent = 'Nouveau devis';
-    $('quoteSheetSub').textContent = 'Renseigne le client, puis enregistre, envoie ou imprime.';
+    $('quoteSheetTitle').textContent = receipt ? 'Nouveau reçu' : 'Nouveau devis';
+    $('quoteSheetSub').textContent = receipt ? 'Opération validée par le client : renseigne-le, puis enregistre, envoie ou imprime le reçu.' : 'Renseigne le client, puis enregistre, envoie ou imprime.';
   }
   setQuoteButtons(q);
   updateClient();
@@ -330,6 +384,7 @@ function closeQuote() {
   $('quoteSheet').classList.remove('open');
   if (!document.querySelector('.sheet-backdrop.open')) document.body.style.overflow = '';
   state.editingQuoteId = null; state.editingQuoteBase = null; state.draftNumber = null; state.draftId = null; state.prefill = null;
+  state.sheetDoc = 'quote'; state.sheetFlow = 'out';
 }
 function persistQuotes() {
   try { localStorage.setItem('epayQuotesV2', JSON.stringify(state.quotes)); window.EpaySync?.changed('quotes'); }
@@ -339,16 +394,16 @@ function replaceQuote(q) { const i = state.quotes.findIndex(x => x.id === q.id);
 let savingQuote = null;
 function saveQuote() { return savingQuote || (savingQuote = saveQuoteNow().finally(() => { savingQuote = null; })); }
 async function saveQuoteNow() {
-  const q = currentDraft();
+  const q = currentDraft(), word = docWord(q);
   if (!(q.totalMGA > 0)) { $('quoteSheetSub').textContent = 'Saisis d’abord un montant valide dans Calcul.'; return null; }
   if (q.client) { const client = window.EpayClients?.upsert({ id: q.clientId, name: q.client, phone: q.phone, address: q.address }); if (client) q.clientId = client.id; }
   q.updatedAt = new Date().toISOString();
   const i = state.quotes.findIndex(x => x.id === q.id);
-  if (i >= 0) state.quotes[i] = q; else { q.number = await allocateQuoteNumber(); state.quotes.unshift(q); }
+  if (i >= 0) state.quotes[i] = q; else { q.number = await allocateDocNumber(docKind(q)); state.quotes.unshift(q); }
   persistQuotes();
   state.editingQuoteId = q.id; state.editingQuoteBase = { ...q }; state.draftNumber = q.number;
-  $('quoteSheetTitle').textContent = `Devis ${q.number}`;
-  $('quoteSheetSub').textContent = window.EpaySync?.enabled() ? 'Devis enregistré.' : 'Devis enregistré sur cet appareil.';
+  $('quoteSheetTitle').textContent = `${word} ${q.number}`;
+  $('quoteSheetSub').textContent = window.EpaySync?.enabled() ? `${word} enregistré.` : `${word} enregistré sur cet appareil.`;
   setQuoteButtons(q); renderQuotes(); renderDraftPreview();
   return q;
 }
@@ -356,12 +411,12 @@ function deleteQuote(id) {
   const i = state.quotes.findIndex(q => q.id === id); if (i < 0) return;
   const [removed] = state.quotes.splice(i, 1); persistQuotes(); renderQuotes();
   if (state.pendingQuoteId === id) { state.pendingQuoteId = null; updateClient(); }
-  showToast(`Devis ${removed.number} supprimé.`, 'info', { label: 'Annuler', run: () => { state.quotes.splice(Math.min(i, state.quotes.length), 0, removed); persistQuotes(); renderQuotes(); } });
+  showToast(`${docWord(removed)} ${removed.number} supprimé.`, 'info', { label: 'Annuler', run: () => { state.quotes.splice(Math.min(i, state.quotes.length), 0, removed); persistQuotes(); renderQuotes(); } });
 }
 const changeText = (a, b) => (a.totalMGA === b.totalMGA ? `total inchangé (${fmtMGA(b.totalMGA, 0)})` : `total ${fmtMGA(a.totalMGA, 0)} → ${fmtMGA(b.totalMGA, 0)}`);
 // « Taux du jour » : même montant, recalculé aux taux et tarifs d'aujourd'hui.
 function refreshQuoteRate() {
-  const q = state.quotes.find(x => x.id === state.editingQuoteId); if (!q) return;
+  const q = state.quotes.find(x => x.id === state.editingQuoteId); if (!q || isReceipt(q)) return;
   const figures = quoteFigures(q.amount, q.currency, q.transferType); if (!figures) return;
   const updated = { ...q, ...quoteFields(), ...figures, updatedAt: new Date().toISOString() };
   replaceQuote(updated); state.editingQuoteBase = { ...updated }; renderDraftPreview();
@@ -369,7 +424,7 @@ function refreshQuoteRate() {
 }
 // « Modifier le calcul » : le devis revient dans Calcul ; le bouton du calcul le met à jour.
 function editQuoteCalc() {
-  const q = state.quotes.find(x => x.id === state.editingQuoteId); if (!q) return;
+  const q = state.quotes.find(x => x.id === state.editingQuoteId); if (!q || isReceipt(q)) return;
   state.pendingQuoteId = q.id; state.nextPrefill = null; state.currency = q.currency; state.transferType = q.transferType;
   $('clientAmount').value = formatInputValue(String(q.amount).replace('.', ','));
   closeQuote(); setView('client'); refreshAll();
@@ -391,25 +446,30 @@ function startQuoteFor(client) {
   setView('client'); updateClient();
   showToast('Saisis le montant et le mode, puis « Créer un devis ».', 'info');
 }
+// Liste : devis et reçus ensemble ; le résumé et « En attente » ne comptent que les devis.
 function renderQuotes() {
   const box = $('quotesContainer'); if (!box) return;
-  if (!state.quotes.length) { box.innerHTML = '<div class="quotes-empty"><div class="empty-orb"><svg class="icon lg"><use href="#i-file"/></svg></div><h3>Aucun devis</h3><p>Crée un devis depuis le calcul client : il apparaîtra ici pour être envoyé, actualisé ou transformé en opération.</p><button class="secondary" data-new-quote><svg class="icon sm"><use href="#i-plus"/></svg>Nouveau devis</button></div>'; $('quoteSummary').textContent = ''; return; }
+  if (!state.quotes.length) { box.innerHTML = '<div class="quotes-empty"><div class="empty-orb"><svg class="icon lg"><use href="#i-file"/></svg></div><h3>Aucun devis</h3><p>Crée un devis ou un reçu depuis le calcul client : il apparaîtra ici pour être envoyé, actualisé ou transformé en opération.</p><button class="secondary" data-new-quote><svg class="icon sm"><use href="#i-plus"/></svg>Nouveau devis</button></div>'; $('quoteSummary').textContent = ''; return; }
   const term = $('quoteSearch').value.trim().toLowerCase(), filter = $('quoteFilter').value, today = isoDate();
-  const open = state.quotes.filter(q => !q.operationId);
-  $('quoteSummary').textContent = `${state.quotes.length} devis · ${open.length} en attente (${fmtMGA(open.reduce((s, q) => s + (Number(q.totalMGA) || 0), 0), 0)})`;
-  const list = state.quotes.filter(q => (filter === 'all' || (filter === 'done') === Boolean(q.operationId))
-    && (!term || [q.client, q.number, q.phone, q.address, q.note, String(q.amount), q.currency].join(' ').toLowerCase().includes(term)));
-  box.innerHTML = list.length ? `<div class="quote-list">${list.map(q => `<div class="quote-item" data-open-quote="${escapeHTML(q.id)}"><div class="quote-icon"><svg class="icon"><use href="#i-file"/></svg></div><div class="quote-main"><strong>${escapeHTML(q.client || q.number)}</strong><span>${escapeHTML(q.number)} · ${escapeHTML(fmtCurrency(q.amount, q.currency, 0))} · ${escapeHTML(displayDate(quoteDate(q)))}${q.operationId ? ' · opération' : ''}</span>${!q.operationId && quoteDate(q) < today ? '<em class="quote-tag">Taux à actualiser</em>' : ''}</div><div class="quote-amount">${escapeHTML(fmtMGA(q.totalMGA, 0))}</div></div>`).join('')}</div>` : '<p class="invoice-empty">Aucun devis ne correspond.</p>';
+  const quotes = state.quotes.filter(q => !isReceipt(q)), receipts = state.quotes.length - quotes.length, open = quotes.filter(q => !q.operationId);
+  $('quoteSummary').textContent = `${quotes.length} devis · ${open.length} en attente (${fmtMGA(open.reduce((s, q) => s + (Number(q.totalMGA) || 0), 0), 0)})${receipts ? ` · ${receipts} reçu${receipts > 1 ? 's' : ''}` : ''}`;
+  const keep = q => filter === 'all' || (filter === 'receipts' ? isReceipt(q) : !isReceipt(q) && (filter === 'done') === Boolean(q.operationId));
+  const list = state.quotes.filter(q => keep(q) && (!term || [q.client, q.number, q.phone, q.address, q.note, String(q.amount), q.currency].join(' ').toLowerCase().includes(term)));
+  const item = q => { const r = isReceipt(q); return `<div class="quote-item" data-open-quote="${escapeHTML(q.id)}"><div class="quote-icon"><svg class="icon"><use href="#i-${r ? 'receipt' : 'file'}"/></svg></div><div class="quote-main"><strong>${escapeHTML(q.client || q.number)}</strong><span>${r ? (isInReceipt(q) ? 'Reçu de réception · ' : 'Reçu · ') : ''}${escapeHTML(q.number)} · ${escapeHTML(fmtCurrency(q.amount, q.currency, 0))} · ${escapeHTML(displayDate(quoteDate(q)))}${q.operationId ? ' · opération' : ''}</span>${!r && !q.operationId && quoteDate(q) < today ? '<em class="quote-tag">Taux à actualiser</em>' : ''}</div><div class="quote-amount">${escapeHTML(fmtMGA(q.totalMGA, 0))}</div></div>`; };
+  box.innerHTML = list.length ? `<div class="quote-list">${list.map(item).join('')}</div>` : `<p class="invoice-empty">Aucun ${filter === 'receipts' ? 'reçu' : 'devis'} ne correspond.</p>`;
 }
+// Reçu : sans coordonnées de règlement ni validité.
 function quoteText(q) {
   const rows = quoteRows(q).map(r => `${r.label}${r.detail ? ` (${r.detail})` : ''} : ${r.value}`).join('\n');
+  const who = `Client : ${q.client || '—'}${q.phone ? `\nTéléphone : ${q.phone}` : ''}${q.address ? `\nAdresse : ${q.address}` : ''}`;
+  if (isReceipt(q)) return `REÇU ${q.number} · ${OFFICE.name}\n${displayDate(quoteDate(q))}\n${who}\n\n${rows}\n\n${totalLabel(q).toUpperCase()} : ${fmtMGA(q.totalMGA, 0)}\n\n${docNote(q)}${officeLine() ? `\n\n${OFFICE.name} · ${officeLine()}` : ''}`;
   const pay = paymentLines();
   return `DEVIS ${q.number} · ${OFFICE.name}\n${displayDate(quoteDate(q))}, ${validityText(q)}\nClient : ${q.client || '—'}${q.phone ? `\nTéléphone : ${q.phone}` : ''}${q.address ? `\nAdresse : ${q.address}` : ''}\n\n${rows}\n\nTOTAL : ${fmtMGA(q.totalMGA, 0)}${pay.length ? `\n\nRèglement :\n${pay.join('\n')}` : ''}\n\n${q.note || DOCS.quoteNote}${officeLine() ? `\n\n${OFFICE.name} · ${officeLine()}` : ''}`;
 }
-async function copyCurrentQuote() { try { await navigator.clipboard.writeText(quoteText(currentDraft())); $('quoteSheetSub').textContent = 'Devis copié : il peut être collé dans un message.'; } catch { $('quoteSheetSub').textContent = 'Copie impossible sur ce navigateur.'; } }
+async function copyCurrentQuote() { const q = currentDraft(); try { await navigator.clipboard.writeText(quoteText(q)); $('quoteSheetSub').textContent = `${docWord(q)} copié : il peut être collé dans un message.`; } catch { $('quoteSheetSub').textContent = 'Copie impossible sur ce navigateur.'; } }
 function whatsappQuote() {
   const q = currentDraft(); if (!(q.totalMGA > 0)) return;
-  const intro = EpayUI.fill(window.EpaySettings?.messages().quote || 'Bonjour {client}, voici votre devis :', { client: q.client || '', entreprise: OFFICE.name });
+  const intro = EpayUI.fill(isReceipt(q) ? 'Bonjour {client}, voici votre reçu :' : window.EpaySettings?.messages().quote || 'Bonjour {client}, voici votre devis :', { client: q.client || '', entreprise: OFFICE.name });
   EpayUI.openWhatsApp(q.phone, `${intro}\n\n${quoteText(q)}`);
 }
 function printHeader(title, sub) {
@@ -426,10 +486,12 @@ function printFooter() {
 function printPayment() { const pay = paymentLines(); return pay.length ? `<p class="print-note"><strong>Règlement :</strong> ${pay.map(escapeHTML).join(' · ')}</p>` : ''; }
 function renderPrint(q) {
   const rows = quoteRows(q).map(r => `<tr><td>${escapeHTML(r.label)}</td><td>${escapeHTML(r.detail)}</td><td>${escapeHTML(r.value)}</td></tr>`).join('');
-  $('printStage').innerHTML = `<article class="print-page">${printHeader('DEVIS', `${q.number} · ${displayDate(quoteDate(q))}`)}${printClient(q)}<table class="print-table"><thead><tr><th>Description</th><th>Détail</th><th>Montant</th></tr></thead><tbody>${rows}</tbody></table><div class="print-total"><span>Total</span><strong>${escapeHTML(fmtMGA(q.totalMGA, 0))}</strong></div><p class="print-note">${escapeHTML(q.note || DOCS.quoteNote)} Offre ${escapeHTML(validityText(q))}.</p>${printPayment()}${printFooter()}</article>`;
+  const notes = isReceipt(q) ? `<p class="print-note">${escapeHTML(docNote(q))}</p>` : `<p class="print-note">${escapeHTML(docNote(q))} Offre ${escapeHTML(validityText(q))}.</p>${printPayment()}`;
+  $('printStage').innerHTML = `<article class="print-page">${printHeader(isReceipt(q) ? 'REÇU' : 'DEVIS', `${q.number} · ${displayDate(quoteDate(q))}`)}${printClient(q)}<table class="print-table"><thead><tr><th>Description</th><th>Détail</th><th>Montant</th></tr></thead><tbody>${rows}</tbody></table><div class="print-total"><span>${escapeHTML(totalLabel(q))}</span><strong>${escapeHTML(fmtMGA(q.totalMGA, 0))}</strong></div>${notes}${printFooter()}</article>`;
 }
 function printAnyQuote(q) { if (!q || !(q.totalMGA > 0)) return; renderPrint(q); setTimeout(() => window.print(), 60); }
 async function quoteToOperation() {
+  if (state.sheetDoc === 'receipt') return;
   const q = await saveQuote(); if (!q) return;
   if (!window.EpayOperations) { $('quoteSheetSub').textContent = 'Module opérations indisponible : recharge la page.'; return; }
   closeQuote(); setView('operations');
@@ -450,6 +512,8 @@ $('copyReceive').addEventListener('click', async () => {
 $('whatsappReceive').addEventListener('click', () => { const t = receiveText(); if (t) EpayUI.openWhatsApp('', t); });
 $('refreshRates').addEventListener('click', () => refreshVisa({ force: true }).then(ok => { if (ok) showToast(`Taux ${state.ratesSource === 'visa' ? 'VISA' : 'du marché'} actualisés.`, 'info'); }));
 $('openQuote').addEventListener('click', () => (state.pendingQuoteId ? applyPendingQuote() : openQuote()));
+$('openReceipt').addEventListener('click', () => openQuote(null, null, 'receipt', 'out'));
+$('openReceiveReceipt').addEventListener('click', () => openQuote(null, null, 'receipt', 'in'));
 $('cancelQuoteEdit').addEventListener('click', () => { const wasPending = Boolean(state.pendingQuoteId); state.pendingQuoteId = null; state.nextPrefill = null; updateClient(); if (wasPending) setView('quotes'); });
 $('newQuoteTop').addEventListener('click', () => openQuote());
 $('closeQuote').addEventListener('click', () => closeQuote());

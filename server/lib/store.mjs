@@ -7,7 +7,9 @@ import path from 'node:path';
 // Données de gestion HELPEO (devis, opérations, clients, réglages) d'un seul
 // propriétaire, synchronisées entre ses appareils. SQLite intégré à Node, un fichier.
 export const COLLECTIONS = ['quotes', 'operations', 'clients', 'settings'];
-export const SEQ_KINDS = { quote: 'quotes', operation: 'operations' };
+export const SEQ_KINDS = { quote: 'quotes', operation: 'operations', receipt: 'quotes' };
+// Devis et reçus partagent la collection « quotes » : chacun sa suite de numéros (champ doc, absent = devis).
+const DOC_KINDS = { quote: 'quote', receipt: 'receipt' };
 const MAX_RECORD = 600_000;
 const SESSION_DAYS = 180;
 const MIN_PASSWORD = 10;
@@ -71,6 +73,7 @@ export function openStore(dir) {
       ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, mtime = excluded.mtime, rev = excluded.rev, deleted = excluded.deleted, device = excluded.device`),
     since: db.prepare('SELECT coll, id, data, mtime, rev, deleted FROM records WHERE rev > ? ORDER BY rev LIMIT ?'),
     numbers: db.prepare("SELECT json_extract(data, '$.number') AS number FROM records WHERE coll = ? AND deleted = 0 AND json_extract(data, '$.number') LIKE ?"),
+    docNumbers: db.prepare("SELECT json_extract(data, '$.number') AS number FROM records WHERE coll = ? AND deleted = 0 AND json_extract(data, '$.number') LIKE ? AND COALESCE(json_extract(data, '$.doc'), 'quote') = ?"),
     seq: db.prepare('SELECT n FROM sequences WHERE kind = ? AND day = ?'),
     setSeq: db.prepare('INSERT INTO sequences (kind, day, n) VALUES (?, ?, ?) ON CONFLICT (kind, day) DO UPDATE SET n = excluded.n'),
     seqsSince: db.prepare('SELECT kind, day, n FROM sequences WHERE day >= ?'),
@@ -215,7 +218,8 @@ export function openStore(dir) {
     if (!(kind in SEQ_KINDS)) throw fail('Type de numéro inconnu.');
     if (!DAY.test(String(day))) throw fail('Date invalide.');
     return tx(() => {
-      const used = q.numbers.all(SEQ_KINDS[kind], `%-${day}-%`)
+      const like = `%-${day}-%`;
+      const used = (kind in DOC_KINDS ? q.docNumbers.all(SEQ_KINDS[kind], like, DOC_KINDS[kind]) : q.numbers.all(SEQ_KINDS[kind], like))
         .map(r => Number(/-(\d+)$/.exec(String(r.number || ''))?.[1]) || 0);
       const n = Math.max(Number(q.seq.get(kind, day)?.n || 0), ...used, Math.floor(Number(min) || 0) - 1, 0) + 1;
       q.setSeq.run(kind, day, n);
