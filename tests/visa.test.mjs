@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { browserJson, extractVisaBaseRate, extractVisaRate, extractVisaReceiveRate } from '../server/lib/visa.mjs';
+import { browserJson, extractVisaBaseRate, extractVisaRate, extractVisaReceiveRate, makeBaseRates, sourceChangeLine } from '../server/lib/visa.mjs';
 
 // Extrait d'une vraie réponse /cmsapi/fx/rates (fee=0), 23/10/2026.
 const sample = { originalValues: { fxRateVisa: '4583.63', asOfDate: 1792713600, toAmountWithAdditionalFee: '4583.63' }, conversionAmountValue: '1', fxRateWithAdditionalFee: '4583.63' };
@@ -77,4 +77,54 @@ test('navigateur : défi Cloudflare, on attend le JSON rechargé par le navigate
 
 test('navigateur : aucun domaine ne répond, null', async () => {
   assert.equal(await browserJson(fakePage({}), 'q=1', D), null);
+});
+
+// Journal des changements de source : une ligne datée quand la source change, rien sinon.
+const visa = { source: 'visa', rates: { USD: { value: 4621.04 }, EUR: { value: 5035.5423 } }, receive: { USD: { value: 4621.04 }, EUR: { value: 4996.2711 } } };
+const market = { source: 'market', rates: { USD: { value: 4605.84 }, EUR: { value: 5011.4949 } }, receive: { USD: { value: 4605.84 }, EUR: { value: 5011.4949 } } };
+const AT = new Date('2026-12-10T18:00:00.000Z');
+
+test('journal : ligne explicite et datée à chaque changement de source, avec la base EUR', () => {
+  assert.equal(sourceChangeLine('visa', market, AT),
+    '[2026-12-10T18:00:00.000Z] Taux : source visa → market, base EUR achat 5011.49 MGA, réception 5011.49 MGA');
+  assert.equal(sourceChangeLine('market', visa, AT),
+    '[2026-12-10T18:00:00.000Z] Taux : source market → visa, base EUR achat 5035.54 MGA, réception 4996.27 MGA');
+  assert.equal(sourceChangeLine(null, visa, AT),
+    '[2026-12-10T18:00:00.000Z] Taux : source visa (premier chargement depuis le démarrage), base EUR achat 5035.54 MGA, réception 4996.27 MGA');
+  assert.match(sourceChangeLine('visa', { source: 'market', rates: { USD: { value: 4605.84 } } }, AT), /achat indisponible, réception indisponible$/);
+});
+
+test('journal : aucune ligne quand la source ne change pas ou sans taux obtenu', () => {
+  assert.equal(sourceChangeLine('visa', visa, AT), null);
+  assert.equal(sourceChangeLine('market', market, AT), null);
+  assert.equal(sourceChangeLine('visa', null, AT), null);
+});
+
+test('journal : rechargements successifs, une ligne par changement de source seulement', async () => {
+  const sequence = [visa, visa, market, market, null, market, visa, visa];
+  const lines = [];
+  let clock = AT.getTime(), loads = 0;
+  const getBaseRates = makeBaseRates(async () => sequence[loads++], line => lines.push(line), () => clock);
+  for (let i = 0; i < sequence.length; i++) { clock += 60 * 1000; await getBaseRates({ force: true }); }
+  assert.equal(loads, sequence.length);
+  assert.deepEqual(lines.map(l => l.replace(/^\[[^\]]+\] /, '').replace(/,.*/, '')), [
+    'Taux : source visa (premier chargement depuis le démarrage)',
+    'Taux : source visa → market',
+    'Taux : source market → visa'
+  ]);
+  assert.match(lines[1], /^\[2026-12-10T18:03:00\.000Z\] /);
+  // Taux en cache encore valide : pas de rechargement, donc pas de ligne.
+  clock += 60 * 1000;
+  assert.equal((await getBaseRates()).source, 'visa');
+  assert.equal(loads, sequence.length);
+  assert.equal(lines.length, 3);
+});
+
+test('journal : un échec complet (aucun taux) garde le cache et n\'écrit rien', async () => {
+  const lines = [];
+  let n = 0;
+  const getBaseRates = makeBaseRates(async () => [market, null][n++], line => lines.push(line), () => AT.getTime());
+  await getBaseRates({ force: true });
+  assert.equal((await getBaseRates({ force: true })).source, 'market');
+  assert.equal(lines.length, 1);
 });

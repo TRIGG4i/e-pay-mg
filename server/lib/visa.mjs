@@ -133,9 +133,6 @@ async function viaMarket() {
   } catch { return null; } finally { clearTimeout(timer); }
 }
 
-let cache = null;
-let inflight = null;
-
 // Sans taux Visa inverse, la réception reprend le taux d'achat (marché : taux moyen).
 async function loadBaseRates() {
   const direct = await viaDirect('USD');
@@ -154,18 +151,41 @@ async function loadBaseRates() {
   return null;
 }
 
+// Ligne de journal quand la source des taux change (visa ↔ market), ou au premier chargement
+// après le démarrage ; null quand la source ne change pas (ou qu'aucun taux n'a été obtenu).
+export function sourceChangeLine(previous, result, at = new Date()) {
+  if (!result || result.source === previous) return null;
+  const mga = value => (Number.isFinite(value) ? `${value.toFixed(2)} MGA` : 'indisponible');
+  const change = previous ? `${previous} → ${result.source}` : `${result.source} (premier chargement depuis le démarrage)`;
+  return `[${at.toISOString()}] Taux : source ${change}, base EUR achat ${mga(result.rates?.EUR?.value)}, réception ${mga((result.receive || result.rates)?.EUR?.value)}`;
+}
+
 // Taux de base (sans frais), mis en cache une heure ; un seul chargement à la fois.
 // Un taux de marché n'est gardé que 10 min, pour retenter Visa rapidement.
-export async function getBaseRates({ force = false } = {}) {
-  const ttl = cache?.source === 'market' ? 10 * 60 * 1000 : TTL_MS;
-  if (!force && cache && Date.now() - cache.fetchedAt < ttl) return cache;
-  if (!inflight) {
-    inflight = loadBaseRates()
-      .then(result => { if (result) cache = { ...result, fetchedAt: Date.now() }; return cache; })
-      .finally(() => { inflight = null; });
-  }
-  return inflight;
+// Chaque changement de source est écrit dans le journal du service (console → journald).
+export function makeBaseRates(load, log = console.log, now = Date.now) {
+  let cache = null;
+  let inflight = null;
+  return async function getBaseRates({ force = false } = {}) {
+    const ttl = cache?.source === 'market' ? 10 * 60 * 1000 : TTL_MS;
+    if (!force && cache && now() - cache.fetchedAt < ttl) return cache;
+    if (!inflight) {
+      inflight = load()
+        .then(result => {
+          if (result) {
+            const line = sourceChangeLine(cache?.source ?? null, result, new Date(now()));
+            cache = { ...result, fetchedAt: now() };
+            if (line) log(line);
+          }
+          return cache;
+        })
+        .finally(() => { inflight = null; });
+    }
+    return inflight;
+  };
 }
+
+export const getBaseRates = makeBaseRates(loadBaseRates);
 
 // Réponse de /api/rates : taux de base de chaque devise (achat et réception), source et date d'observation.
 export async function currentRates({ force = false } = {}) {
