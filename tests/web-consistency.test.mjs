@@ -72,3 +72,12 @@ test('carte réception : taux appliqué et commission HELPEO, sans frais divers'
   assert.doesNotMatch(card, /Frais divers/);
   assert.match(card, /Commission HELPEO/);
 });
+
+test('Copier (devis et carte réception) : une image dans le presse-papiers, le texte en secours', () => {
+  const core = read('assets/app-core.js'), exp = read('assets/export-image.js');
+  assert.match(exp, /new ClipboardItem\(\{\s*'image\/png'/);
+  assert.match(exp, /copyDoc/);
+  const handler = core.slice(core.indexOf("$('copyReceive')"), core.indexOf("$('copyReceive')") + 400);
+  assert.match(handler, /copyImageOrText\(/);
+  assert.match(core, /async function copyCurrentQuote\(\)[\s\S]*?copyImageOrText\(/);
+});

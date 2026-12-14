@@ -66,17 +66,21 @@
     const lines = [OFFICE.slogan, [OFFICE.phone, OFFICE.email].filter(Boolean).join(' · '), OFFICE.address, ids].filter(Boolean);
     lines.forEach((l, i) => text(ctx, l, 194, 149 + i * 31, { size: i ? 19 : 22, max: 470 }));
     text(ctx, d.title, RIGHT, 104, { size: 30, weight: 800, color: GREEN, align: 'right' });
-    text(ctx, d.number || '—', RIGHT, 142, { size: 24, weight: 700, color: INK, align: 'right' });
-    text(ctx, d.dateLine, RIGHT, 176, { size: 21, align: 'right', max: 400 });
+    if (!d.bare) text(ctx, d.number || '—', RIGHT, 142, { size: 24, weight: 700, color: INK, align: 'right' });
+    text(ctx, d.dateLine, RIGHT, d.bare ? 142 : 176, { size: 21, align: 'right', max: 400 });
     const ruleY = Math.max(211, 149 + lines.length * 31 + 12);
     ctx.fillStyle = GREEN; ctx.fillRect(PAD, ruleY, RIGHT - PAD, 3);
 
-    let y = ruleY + 55;
-    text(ctx, 'CLIENT', PAD, y, { size: 22, weight: 700 });
-    text(ctx, d.client || 'Client non renseigné', PAD, y + 46, { size: 34, weight: 800, color: INK, max: RIGHT - PAD });
-    y += 46;
-    for (const extra of [d.phone, d.address].filter(Boolean)) { y += 36; text(ctx, extra, PAD, y, { size: 23, max: RIGHT - PAD }); }
-    y += 48;
+    // Document nu (calcul de la carte réception) : ni numéro ni client.
+    let y = ruleY + 48;
+    if (!d.bare) {
+      y += 7;
+      text(ctx, 'CLIENT', PAD, y, { size: 22, weight: 700 });
+      text(ctx, d.client || 'Client non renseigné', PAD, y + 46, { size: 34, weight: 800, color: INK, max: RIGHT - PAD });
+      y += 46;
+      for (const extra of [d.phone, d.address].filter(Boolean)) { y += 36; text(ctx, extra, PAD, y, { size: 23, max: RIGHT - PAD }); }
+      y += 48;
+    }
 
     // Tableau : libellé et détail à gauche, montant à droite.
     const tw = RIGHT - PAD, rowH = 112, top = y;
@@ -148,10 +152,10 @@
     return new Blob([bytes], { type: 'image/png' });
   };
   const canCopyImage = () => Boolean(window.ClipboardItem && navigator.clipboard?.write);
-  function copy(q) {
+  function copyDoc(d) {
     if (!canCopyImage()) return Promise.reject(new Error('Presse-papiers d’images indisponible'));
-    return navigator.clipboard.write([new ClipboardItem({ 'image/png': draw(quoteDoc(q)).then(pngNow) })]);
+    return navigator.clipboard.write([new ClipboardItem({ 'image/png': draw(d).then(pngNow) })]);
   }
 
-  window.EpayExport = { quote, quoteDoc, receipt, draw, copy, canCopyImage };
+  window.EpayExport = { quote, quoteDoc, receipt, draw, copyDoc, canCopyImage };
 })();

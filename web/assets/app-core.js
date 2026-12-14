@@ -168,12 +168,19 @@ function updateReceive() {
   const target = parseInput('receiveTarget'), need = P.receiveForPayout(target, receiveBase(cur), TARIFS);
   set('receiveNeed', need > 0 ? fmtCurrency(need, cur, 2) : '—');
 }
-// Texte Copier / WhatsApp : les lignes du reçu de réception (taux VISA, commission HELPEO à part).
+// Texte WhatsApp (et Copier en secours) : les lignes du reçu de réception (taux VISA, commission HELPEO à part).
 function receiveText() {
   const f = receiveFigures(parseInput('receiveAmount'), state.currency);
   if (!f) return '';
   const rows = quoteRows({ ...f, doc: 'receipt' }).map(r => `${r.label}${r.detail ? ` (${r.detail})` : ''} : ${r.value}`).join('\n');
   return `${OFFICE.name}\n${rows}\nVous recevez : ${fmtMGA(f.payoutMGA, 0)}\nTaux du ${displayDate(isoDate())}, confirmé le jour de la réception.`;
+}
+// Copier (carte réception) : les mêmes lignes en image, sans numéro ni client.
+function receiveDoc() {
+  const f = receiveFigures(parseInput('receiveAmount'), state.currency);
+  if (!f) return null;
+  const day = displayDate(isoDate());
+  return { bare: true, title: 'RÉCEPTION', dateLine: day, rows: quoteRows({ ...f, doc: 'receipt' }), totalLabel: 'Vous recevez', total: f.payoutMGA, note: `Taux du ${day}, confirmé le jour de la réception.`, payment: [] };
 }
 
 // Débits de la carte malgache, plafonnés (frais fixe compris) : « 2 débits : 5 000 000 + 1 234 000 MGA ».
@@ -483,20 +490,23 @@ function quoteText(q) {
 }
 // Copier : l'image du document (celle du bouton Image) va dans le presse-papiers, rien n'est enregistré
 // sur l'appareil. Navigateur sans presse-papiers d'images : le texte est copié à la place.
-async function copyCurrentQuote() {
-  const q = currentDraft(), word = docWord(q).toLowerCase();
+// Rien n'est attendu avant l'écriture : Safari ne l'accepte que pendant le clic. Rend 'image', 'texte' ou ''.
+async function copyImageOrText(doc, text) {
   try {
-    if (!window.EpayExport?.canCopyImage?.()) throw new Error('image');
-    await window.EpayExport.copy(q);
-    $('quoteSheetSub').textContent = `Image du ${word} copiée : colle-la dans WhatsApp ou un message.`;
-    window.showToast?.(`Image du ${word} copiée dans le presse-papiers.`, 'info');
+    if (!doc || !window.EpayExport?.canCopyImage?.()) throw new Error('image');
+    await window.EpayExport.copyDoc(doc);
+    return 'image';
   } catch (e) {
     if (e?.message !== 'image') console.warn('HELPEO copie image :', e);
-    try {
-      await navigator.clipboard.writeText(quoteText(q));
-      $('quoteSheetSub').textContent = `${docWord(q)} copié en texte : ce navigateur ne copie pas les images.`;
-    } catch { $('quoteSheetSub').textContent = 'Copie impossible sur ce navigateur.'; }
+    try { await navigator.clipboard.writeText(text); return 'texte'; } catch { return ''; }
   }
+}
+async function copyCurrentQuote() {
+  const q = currentDraft(), word = docWord(q).toLowerCase();
+  const how = await copyImageOrText(window.EpayExport?.quoteDoc(q), quoteText(q));
+  $('quoteSheetSub').textContent = how === 'image' ? `Image du ${word} copiée : colle-la dans WhatsApp ou un message.`
+    : how === 'texte' ? `${docWord(q)} copié en texte : ce navigateur ne copie pas les images.` : 'Copie impossible sur ce navigateur.';
+  if (how === 'image') window.showToast?.(`Image du ${word} copiée dans le presse-papiers.`, 'info');
 }
 function whatsappQuote() {
   const q = currentDraft(); if (!(q.totalMGA > 0)) return;
@@ -537,8 +547,11 @@ $$('[data-debit-mode]').forEach(b => b.addEventListener('click', () => { state.d
 document.addEventListener('click', e => { const v = e.target.closest?.('[data-view]'); if (v) setView(v.dataset.view); });
 ['clientAmount', 'internalAmount', 'budgetAmount', 'receiveAmount', 'receiveTarget'].forEach(bindFormattedInput);
 $('copyReceive').addEventListener('click', async () => {
-  const t = receiveText(); if (!t) return;
-  try { await navigator.clipboard.writeText(t); showToast('Calcul copié : il peut être collé dans un message.', 'info'); } catch { showToast('Copie impossible sur ce navigateur.', 'warn'); }
+  const d = receiveDoc(); if (!d) return;
+  const how = await copyImageOrText(d, receiveText());
+  if (how === 'image') showToast('Image du calcul copiée dans le presse-papiers.', 'info');
+  else if (how === 'texte') showToast('Calcul copié en texte : ce navigateur ne copie pas les images.', 'info');
+  else showToast('Copie impossible sur ce navigateur.', 'warn');
 });
 $('whatsappReceive').addEventListener('click', () => { const t = receiveText(); if (t) EpayUI.openWhatsApp('', t); });
 $('refreshRates').addEventListener('click', () => refreshVisa({ force: true }).then(ok => { if (ok) showToast(`Taux ${state.ratesSource === 'visa' ? 'VISA' : 'du marché'} actualisés.`, 'info'); }));
