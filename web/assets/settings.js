@@ -114,6 +114,8 @@
     DEFAULT_DEBIT_MODE = k.debitMode;
     MANUAL_BASE.EUR = s.rates.eur; MANUAL_BASE.USD = s.rates.usd; MANUAL_RECEIVE.EUR = s.rates.eurIn; MANUAL_RECEIVE.USD = s.rates.usdIn;
     el('brandName').innerHTML = brandHTML(c.name);
+    // Menu latéral de l'ordinateur : même nom et même slogan.
+    if (el('sideBrandName')) { el('sideBrandName').innerHTML = brandHTML(c.name); el('sideSlogan').textContent = c.slogan || ''; }
   }
   // Calcul, devis et listes redessinés avec les nouvelles valeurs.
   function refreshViews() {

@@ -20,12 +20,15 @@
 
   function syncIndicator(immediate = false){
     const pill = ensureIndicator();
-    const active = document.querySelector(".nav-btn.active");
-    if (!pill || !active) return;
+    // Le bouton actif visible : dans le dock du téléphone ou dans le menu latéral de l'ordinateur.
+    const active = [...document.querySelectorAll(".nav-btn.active")].find(b => b.offsetWidth > 0);
+    if (!pill) return;
+    if (!active) { pill.style.opacity = "0"; return; }
 
     if (immediate) pill.classList.add("no-motion");
     pill.style.width = `${active.offsetWidth}px`;
-    pill.style.transform = `translate3d(${active.offsetLeft}px,0,0)`;
+    pill.style.height = `${active.offsetHeight}px`;
+    pill.style.transform = `translate3d(${active.offsetLeft}px,${active.offsetTop}px,0)`;
     pill.style.opacity = "1";
 
     if (immediate) {
@@ -68,6 +71,8 @@
     window.setTimeout(() => syncIndicator(true), 100);
   }, { passive: true });
   window.addEventListener("resize", () => syncIndicator(true), { passive: true });
+  // Passage téléphone ↔ ordinateur : le bouton actif peut changer (Clients, Réglages).
+  window.matchMedia("(min-width:1024px)").addEventListener?.("change", () => requestAnimationFrame(() => syncIndicator(true)));
 
   requestAnimationFrame(() => syncIndicator(true));
 })();

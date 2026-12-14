@@ -138,5 +138,20 @@
   const quote = q => save(quoteDoc(q), isReceipt(q) ? 'recu' : 'devis');
   const receipt = d => save({ ...d, dateLine: displayDate(d.date), payment: d.total > 0 && d.totalLabel !== 'Total réglé' ? paymentLines() : [] }, 'recu');
 
-  window.EpayExport = { quote, quoteDoc, receipt, draw };
+  // Copier : la même image que le bouton Image, mais dans le presse-papiers, sans fichier sur l'appareil.
+  // Safari veut que l'écriture parte pendant le clic : l'élément reçoit une promesse d'image, dessinée ensuite.
+  // PNG encodé tout de suite (toDataURL) : toBlob attend un moment d'inactivité de la page, jusqu'à plusieurs
+  // secondes, et le presse-papiers n'attend pas toujours (Safari).
+  const pngNow = canvas => {
+    const bin = atob(canvas.toDataURL('image/png').split(',')[1]), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: 'image/png' });
+  };
+  const canCopyImage = () => Boolean(window.ClipboardItem && navigator.clipboard?.write);
+  function copy(q) {
+    if (!canCopyImage()) return Promise.reject(new Error('Presse-papiers d’images indisponible'));
+    return navigator.clipboard.write([new ClipboardItem({ 'image/png': draw(quoteDoc(q)).then(pngNow) })]);
+  }
+
+  window.EpayExport = { quote, quoteDoc, receipt, draw, copy, canCopyImage };
 })();

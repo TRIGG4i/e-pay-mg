@@ -1,4 +1,4 @@
-const VERSION="helpeo-shell-20261210-helpeo7";
+const VERSION="helpeo-shell-20261214-helpeo8";
 self.addEventListener("install",()=>self.skipWaiting());
 self.addEventListener("activate",event=>event.waitUntil((async()=>{for(const key of await caches.keys())await caches.delete(key);await self.clients.claim()})()));
 self.addEventListener("fetch",event=>{

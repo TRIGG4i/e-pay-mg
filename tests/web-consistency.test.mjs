@@ -54,3 +54,21 @@ test('aucune mention de paiement ni de transfert dans ce que voit le client', ()
     assert.ok(v && !/paiement|transfert|payer/i.test(v), `${k} : ${v}`);
   }
 });
+
+// Réception : pas de frais divers, une seule ligne « Commission HELPEO » (arrondi du montant remis compris).
+const feeRowsFrom = core => new Function('isInReceipt', 'fmtMGA', 'fmtNumber', `${/function feeRows\([\s\S]*?\n}\n/.exec(core)[0]}; return feeRows;`)(
+  q => q.doc === 'receipt' && q.flow === 'in', v => `${Math.round(v)} MGA`, v => String(v));
+test('reçu de réception : une seule ligne de frais, la commission HELPEO, arrondi compris', () => {
+  const feeRows = feeRowsFrom(read('assets/app-core.js'));
+  const recu = feeRows({ doc: 'receipt', flow: 'in', commissionMGA: 110342, otherFeesMGA: 11, commissionPercent: 2.99 });
+  assert.deepEqual(recu, [{ label: 'Commission HELPEO', detail: '2.99 %', value: '110353 MGA' }]);
+  // Ancien reçu de réception sans le détail : toute la marge, sous le même nom.
+  assert.deepEqual(feeRows({ doc: 'receipt', flow: 'in', serviceFeesMGA: 110353 }).map(r => [r.label, r.value]), [['Commission HELPEO', '110353 MGA']]);
+  // Envoi : frais divers et commission, inchangé.
+  assert.deepEqual(feeRows({ commissionMGA: 156585, otherFeesMGA: 414453, commissionPercent: 2.99 }, 'Banque').map(r => r.label), ['Frais divers', 'Commission HELPEO']);
+});
+test('carte réception : taux appliqué et commission HELPEO, sans frais divers', () => {
+  const start = html.indexOf('id="inCard"'), card = html.slice(start, html.indexOf('</section>', start));
+  assert.doesNotMatch(card, /Frais divers/);
+  assert.match(card, /Commission HELPEO/);
+});

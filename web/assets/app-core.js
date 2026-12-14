@@ -151,16 +151,16 @@ function updateClient() {
   $('cancelQuoteEdit').textContent = pending ? 'Annuler la modification du devis' : 'Annuler le devis pour ce client';
   if ($('quoteSheet').classList.contains('open') && !state.editingQuoteBase) renderDraftPreview();
 }
-// Réception : la carte montre le montant remis, le taux appliqué (taux VISA, frais bancaires compris), les
-// frais divers (l'arrondi du montant remis) et la commission HELPEO, à part : elle n'est pas dans le taux.
+// Réception : la carte montre le montant remis, le taux appliqué (taux VISA, frais bancaires compris) et la
+// commission HELPEO, à part : elle n'est pas dans le taux. Pas de frais divers en réception : l'arrondi du
+// montant remis (moins de 100 Ar) est compté dans la commission, pour que valeur au taux − commission = remis.
 // Taux, lignes et montants sont ceux du reçu de réception (receiveFigures, quoteRows).
 function updateReceive() {
   const amount = parseInput('receiveAmount'), r = calcReceive(amount, state.currency), cur = state.currency;
   const set = (id, v) => { $(id).textContent = v; };
   set('receivePayout', r ? fmtNumber(r.payout, 0) : '—');
   set('receiveRateMeta', `1 ${cur} = ${fmtNumber(P.receiveVisaRate(receiveBase(cur), TARIFS), 2)} MGA`);
-  set('receiveOtherMeta', r ? fmtMGA(r.otherFeesMGA, 0) : '—');
-  set('receiveCommissionMeta', r ? `${fmtNumber(r.percent, 2)} % · ${fmtMGA(r.commissionMGA, 0)}` : '—');
+  set('receiveCommissionMeta', r ? `${fmtNumber(r.percent, 2)} % · ${fmtMGA(r.marginMGA, 0)}` : '—');
   set('receiveVisaBase', `${fmtNumber(receiveBase(cur), 2)} MGA`);
   set('receiveVisaRate', `${fmtNumber(P.receiveVisaRate(receiveBase(cur), TARIFS), 2)} MGA (frais ${fmtNumber(TARIFS.receiveVisaFeePercent, 2)} %)`);
   set('receiveGross', r ? fmtMGA(r.grossMGA, 0) : '—');
@@ -168,7 +168,7 @@ function updateReceive() {
   const target = parseInput('receiveTarget'), need = P.receiveForPayout(target, receiveBase(cur), TARIFS);
   set('receiveNeed', need > 0 ? fmtCurrency(need, cur, 2) : '—');
 }
-// Texte Copier / WhatsApp : les lignes du reçu de réception (taux VISA, frais divers, commission à part).
+// Texte Copier / WhatsApp : les lignes du reçu de réception (taux VISA, commission HELPEO à part).
 function receiveText() {
   const f = receiveFigures(parseInput('receiveAmount'), state.currency);
   if (!f) return '';
@@ -206,12 +206,20 @@ function updateInternal() {
 }
 function refreshAll() { applyCurrencyUI(); updateRateStrip(); renderRateStatus(); updateClient(); updateReceive(); updateInternal(); renderQuotes(); }
 
+// Bouton de navigation actif : celui de la vue s'il est visible (menu latéral de l'ordinateur),
+// sinon celui de sa rubrique (Clients et Réglages sont sous Suivi dans le dock du téléphone).
+function markNav(view) {
+  const own = $$('.nav-btn').some(b => b.dataset.view === view && b.getClientRects().length);
+  const nav = own ? view : (NAV_FOR[view] || view);
+  $$('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === nav));
+}
+window.matchMedia?.('(min-width:1024px)').addEventListener?.('change', () => markNav(state.view));
+
 function setView(view) {
   if (!$(`${view}View`)) view = 'client';
   state.view = view;
   $$('.view').forEach(v => v.classList.toggle('active', v.id === `${view}View`));
-  const nav = NAV_FOR[view] || view;
-  $$('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === nav));
+  markNav(view);
   updateRateStrip();
   try { viewHooks[view]?.(); } catch (e) { console.error('HELPEO vue :', e); }
   window.scrollTo({ top: 0 });
@@ -270,7 +278,7 @@ function quoteFigures(amount, currency, transferType) {
   };
 }
 // Reçu de réception, montants du moteur. Taux imprimé : le taux VISA, frais bancaires compris (celui de la
-// carte et du bandeau) ; la commission est à part : valeur au taux VISA − commission − frais divers = montant remis.
+// carte et du bandeau) ; la commission est à part : valeur au taux VISA − commission (arrondi compris) = montant remis.
 function receiveFigures(amount, currency) {
   const r = calcReceive(amount, currency);
   if (!r) return null;
@@ -302,14 +310,17 @@ function currentDraft() {
 function validityText(q) {
   return !q.validUntil || q.validUntil <= quoteDate(q) ? 'valable ce jour' : `valable jusqu’au ${displayDate(q.validUntil)}`;
 }
-// Frais divers puis commission HELPEO (valeurs du moteur, enregistrées) ; un ancien devis sans ces champs
-// garde sa ligne unique « Frais de service ».
+// Envoi : frais divers puis commission HELPEO (valeurs du moteur, enregistrées) ; un ancien devis sans ces
+// champs garde sa ligne unique « Frais de service ».
+// Réception : une seule ligne, la commission HELPEO, arrondi du montant remis compris (toute la marge).
 function feeRows(q, otherDetail = '') {
-  if (!(Number.isFinite(q.commissionMGA) && Number.isFinite(q.otherFeesMGA))) return [{ label: 'Frais de service', detail: otherDetail, value: fmtMGA(q.serviceFeesMGA, 0) }];
-  const pct = Number(q.commissionPercent);
+  const split = Number.isFinite(q.commissionMGA) && Number.isFinite(q.otherFeesMGA);
+  const pct = Number(q.commissionPercent), pctText = Number.isFinite(pct) && pct > 0 ? `${fmtNumber(pct, 2)} %` : '';
+  if (isInReceipt(q)) return [{ label: 'Commission HELPEO', detail: pctText, value: fmtMGA(split ? q.commissionMGA + q.otherFeesMGA : q.serviceFeesMGA, 0) }];
+  if (!split) return [{ label: 'Frais de service', detail: otherDetail, value: fmtMGA(q.serviceFeesMGA, 0) }];
   return [
     { label: 'Frais divers', detail: otherDetail, value: fmtMGA(q.otherFeesMGA, 0) },
-    { label: 'Commission HELPEO', detail: Number.isFinite(pct) && pct > 0 ? `${fmtNumber(pct, 2)} %` : '', value: fmtMGA(q.commissionMGA, 0) }
+    { label: 'Commission HELPEO', detail: pctText, value: fmtMGA(q.commissionMGA, 0) }
   ];
 }
 function quoteRows(q) {
@@ -470,7 +481,23 @@ function quoteText(q) {
   const pay = paymentLines();
   return `DEVIS ${q.number} · ${OFFICE.name}\n${displayDate(quoteDate(q))}, ${validityText(q)}\nClient : ${q.client || '—'}${q.phone ? `\nTéléphone : ${q.phone}` : ''}${q.address ? `\nAdresse : ${q.address}` : ''}\n\n${rows}\n\nTOTAL : ${fmtMGA(q.totalMGA, 0)}${pay.length ? `\n\nRèglement :\n${pay.join('\n')}` : ''}\n\n${q.note || DOCS.quoteNote}${officeLine() ? `\n\n${OFFICE.name} · ${officeLine()}` : ''}`;
 }
-async function copyCurrentQuote() { const q = currentDraft(); try { await navigator.clipboard.writeText(quoteText(q)); $('quoteSheetSub').textContent = `${docWord(q)} copié : il peut être collé dans un message.`; } catch { $('quoteSheetSub').textContent = 'Copie impossible sur ce navigateur.'; } }
+// Copier : l'image du document (celle du bouton Image) va dans le presse-papiers, rien n'est enregistré
+// sur l'appareil. Navigateur sans presse-papiers d'images : le texte est copié à la place.
+async function copyCurrentQuote() {
+  const q = currentDraft(), word = docWord(q).toLowerCase();
+  try {
+    if (!window.EpayExport?.canCopyImage?.()) throw new Error('image');
+    await window.EpayExport.copy(q);
+    $('quoteSheetSub').textContent = `Image du ${word} copiée : colle-la dans WhatsApp ou un message.`;
+    window.showToast?.(`Image du ${word} copiée dans le presse-papiers.`, 'info');
+  } catch (e) {
+    if (e?.message !== 'image') console.warn('HELPEO copie image :', e);
+    try {
+      await navigator.clipboard.writeText(quoteText(q));
+      $('quoteSheetSub').textContent = `${docWord(q)} copié en texte : ce navigateur ne copie pas les images.`;
+    } catch { $('quoteSheetSub').textContent = 'Copie impossible sur ce navigateur.'; }
+  }
+}
 function whatsappQuote() {
   const q = currentDraft(); if (!(q.totalMGA > 0)) return;
   const intro = EpayUI.fill(isReceipt(q) ? 'Bonjour {client}, voici votre reçu :' : window.EpaySettings?.messages().quote || 'Bonjour {client}, voici votre devis :', { client: q.client || '', entreprise: OFFICE.name });

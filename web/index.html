@@ -66,9 +66,10 @@
         <button type="button" class="segment active" data-flow="out">Vers l’étranger</button>
         <button type="button" class="segment" data-flow="in">Depuis l’étranger</button>
       </div>
-      <section class="card" id="outCard">
+      <section class="card calc-card" id="outCard">
         <div class="card-head"><div><h2>Nouveau calcul</h2><p>Montant en devise, total client en ariary</p></div><span class="chip" id="commissionChip">Frais inclus</span></div>
 
+        <div class="calc-inputs">
         <div class="field-label"><span>Montant</span><span id="clientCurrencyHint">EUR</span></div>
         <div class="amount-box">
           <div class="amount-currency"><span class="currency-dot eur" id="clientCurrencyDot"></span><span id="clientCurrencyCode">EUR</span></div>
@@ -82,7 +83,9 @@
             <button class="segment" data-transfer-type="cash">Espèces / Mobile</button>
           </div>
         </div>
+        </div>
 
+        <div class="calc-result">
         <div class="result-card">
           <div class="result-label">Total client</div>
           <div class="result-total"><strong id="clientTotal">—</strong><span>MGA</span></div>
@@ -98,7 +101,9 @@
         <button type="button" class="text-btn" id="cancelQuoteEdit" hidden>Annuler la modification du devis</button>
 
         <div class="inline-status"><span class="status-dot" id="statusDot"></span><span id="rateStatus">Taux de référence</span></div>
+        </div>
 
+        <div class="calc-more">
         <details class="disclosure">
           <summary><span>Calcul depuis un budget MGA</span><svg class="icon sm"><use href="#i-chevron"/></svg></summary>
           <div class="disc-body">
@@ -109,21 +114,24 @@
             </div>
           </div>
         </details>
+        </div>
       </section>
 
-      <section class="card" id="inCard" hidden>
+      <section class="card calc-card" id="inCard" hidden>
         <div class="card-head"><div><h2>Réception</h2><p>Devise reçue de l’étranger, ariary remis au client</p></div></div>
+        <div class="calc-inputs">
         <div class="field-label"><span>Montant reçu</span><span id="receiveCurrencyHint">EUR</span></div>
         <div class="amount-box">
           <div class="amount-currency"><span class="currency-dot eur" id="receiveCurrencyDot"></span><span id="receiveCurrencyCode">EUR</span></div>
           <input id="receiveAmount" class="amount-input" type="text" inputmode="decimal" autocomplete="off" value="1 000" aria-label="Montant reçu en devise" />
         </div>
+        </div>
+        <div class="calc-result">
         <div class="result-card">
           <div class="result-label">À remettre au client</div>
           <div class="result-total"><strong id="receivePayout">—</strong><span>MGA</span></div>
           <div class="result-meta">
-            <div class="meta-item wide"><span>Taux appliqué</span><strong id="receiveRateMeta">—</strong></div>
-            <div class="meta-item"><span>Frais divers</span><strong id="receiveOtherMeta">—</strong></div>
+            <div class="meta-item"><span>Taux appliqué</span><strong id="receiveRateMeta">—</strong></div>
             <div class="meta-item"><span>Commission HELPEO</span><strong id="receiveCommissionMeta">—</strong></div>
           </div>
           <div class="result-actions">
@@ -133,6 +141,8 @@
           </div>
         </div>
         <div class="inline-status"><span class="status-dot" id="receiveDot"></span><span id="receiveStatus">Taux de référence</span></div>
+        </div>
+        <div class="calc-more">
         <details class="disclosure">
           <summary><span>Calcul depuis un montant MGA</span><svg class="icon sm"><use href="#i-chevron"/></svg></summary>
           <div class="disc-body">
@@ -151,13 +161,15 @@
             <div class="detail-row"><span>Marge HELPEO</span><strong id="receiveMargin">—</strong></div>
           </div></div>
         </details>
+        </div>
       </section>
     </section>
 
     <section class="view" id="internalView">
       <div class="section-eyebrow">Calcul interne</div>
-      <section class="card">
+      <section class="card calc-card">
         <div class="card-head"><div><h2>Coût &amp; marge</h2><p>Vue privée, basée sur le taux interne</p></div><span class="chip">Interne</span></div>
+        <div class="calc-inputs">
         <div class="field-label"><span>Montant en devise</span><span id="internalCurrencyHint">EUR</span></div>
         <div class="amount-box">
           <div class="amount-currency"><span class="currency-dot eur" id="internalCurrencyDot"></span><span id="internalCurrencyCode">EUR</span></div>
@@ -170,6 +182,8 @@
             <button type="button" class="segment" data-debit-mode="foreign">Carte étrangère</button>
           </div>
         </div>
+        </div>
+        <div class="calc-result">
         <div class="result-card">
           <div class="result-label">Débit estimé</div>
           <div class="result-total"><strong id="internalDebit">—</strong><span>MGA</span></div>
@@ -183,6 +197,8 @@
           <div class="kpi profit"><span>Bénéfice net</span><strong id="netProfit">—</strong></div>
           <div class="kpi"><span>Dépôt client banque</span><strong id="clientBank">—</strong></div>
         </div>
+        </div>
+        <div class="calc-more">
         <details class="disclosure">
           <summary><span>Détail des frais</span><svg class="icon sm"><use href="#i-chevron"/></svg></summary>
           <div class="disc-body"><div class="detail-list">
@@ -192,6 +208,7 @@
             <div class="detail-row"><span>Bénéfice si espèces / Mobile</span><strong id="netProfitCash">—</strong></div>
           </div></div>
         </details>
+        </div>
       </section>
     </section>
 
@@ -244,7 +261,7 @@
     </section>
 
     <section class="view" id="clientsView">
-      <div class="section-eyebrow"><button type="button" class="text-btn back-link" data-view="suivi">← Suivi</button> · Clients</div>
+      <div class="section-eyebrow"><button type="button" class="text-btn back-link" data-view="suivi">← Suivi</button><span class="back-sep">·</span>Clients</div>
       <section class="card">
         <div class="card-head"><div><h2>Clients</h2><p>Complétés automatiquement par les devis et opérations</p></div><button class="icon-button" id="clientNew" aria-label="Nouveau client"><svg class="icon sm"><use href="#i-plus"/></svg></button></div>
         <div class="list-tools single"><input id="clientSearch" type="search" placeholder="Nom, téléphone, adresse…" autocomplete="off" aria-label="Rechercher un client" /></div>
@@ -254,7 +271,7 @@
     </section>
 
     <section class="view" id="settingsView">
-      <div class="section-eyebrow"><button type="button" class="text-btn back-link" data-view="suivi">← Suivi</button> · Réglages</div>
+      <div class="section-eyebrow"><button type="button" class="text-btn back-link" data-view="suivi">← Suivi</button><span class="back-sep">·</span>Réglages</div>
       <section class="card" id="syncCard">
         <div class="card-head"><div><h2>Synchronisation</h2><p>Données privées sur le serveur HELPEO, protégées par mot de passe</p></div><span class="chip sync-chip" id="syncChip" data-state="off">Non connecté</span></div>
         <div id="syncLoggedOut">
@@ -303,13 +320,21 @@
   <datalist id="clientNames"></datalist>
 
   <div class="dock-wrap">
+    <div class="side-brand">
+      <img src="assets/helpeo-mark-v2.svg" alt="" width="40" height="40" />
+      <div><strong id="sideBrandName">HELP<span class="brand-eo">EO</span></strong><span id="sideSlogan">Besoin d’aide&#8239;? On est là</span></div>
+    </div>
     <nav class="dock" aria-label="Navigation principale">
       <button class="nav-btn active" data-view="client"><svg class="icon lg"><use href="#i-calculator"/></svg><span>Calcul</span></button>
       <button class="nav-btn" data-view="internal"><svg class="icon lg"><use href="#i-wallet"/></svg><span>Interne</span></button>
       <button class="nav-btn" data-view="quotes"><svg class="icon lg"><use href="#i-file"/></svg><span>Devis</span></button>
       <button class="nav-btn" data-view="operations"><svg class="icon lg"><use href="#i-transfer"/></svg><span>Opérations</span></button>
       <button class="nav-btn" data-view="suivi"><svg class="icon lg"><use href="#i-chart"/></svg><span>Suivi</span></button>
+      <span class="nav-sep" aria-hidden="true">Gestion</span>
+      <button class="nav-btn nav-extra" data-view="clients"><svg class="icon lg"><use href="#i-users"/></svg><span>Clients</span></button>
+      <button class="nav-btn nav-extra" data-view="settings"><svg class="icon lg"><use href="#i-gear"/></svg><span>Réglages</span></button>
     </nav>
+    <p class="side-foot">Un service de PREST OFFICE SARL</p>
   </div>
 
   <div class="sheet-backdrop" id="quoteSheet" role="dialog" aria-modal="true" aria-labelledby="quoteSheetTitle">
@@ -349,11 +374,11 @@
         <p class="preview-legal" id="previewLegal"></p>
       </article>
 
-      <div class="sheet-actions">
-        <button class="action-btn light" id="copyQuote" type="button"><svg class="icon sm"><use href="#i-copy"/></svg>Copier</button>
+      <div class="sheet-actions" id="quoteMainActions">
+        <button class="action-btn light" id="copyQuote" type="button" title="Copie l’image du document dans le presse-papiers"><svg class="icon sm"><use href="#i-copy"/></svg>Copier</button>
         <button class="action-btn dark" id="saveQuote" type="button"><svg class="icon sm"><use href="#i-file"/></svg>Enregistrer</button>
       </div>
-      <div class="sheet-actions">
+      <div class="sheet-actions" id="quoteFileActions">
         <button class="action-btn light" id="exportQuoteImage" type="button"><svg class="icon sm"><use href="#i-image"/></svg>Image</button>
         <button class="action-btn light" id="printQuote" type="button"><svg class="icon sm"><use href="#i-print"/></svg>PDF</button>
       </div>
