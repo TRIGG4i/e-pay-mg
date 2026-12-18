@@ -168,7 +168,7 @@ export function openStore(dir) {
     if (!c.deleted && (typeof c.data !== 'object' || c.data === null || Array.isArray(c.data))) throw fail('Donnée invalide.');
     const data = c.deleted ? null : JSON.stringify(c.data);
     if (data && data.length > MAX_RECORD) throw fail('Enregistrement trop volumineux.', 413);
-    const mtime = typeof c.mtime === 'string' && !Number.isNaN(Date.parse(c.mtime)) ? new Date(c.mtime).toISOString() : nowIso();
+    const mtime = c.mtime === 0 || c.mtime === '0' ? '1970-01-01T00:00:00.000Z' : (typeof c.mtime === 'string' && !Number.isNaN(Date.parse(c.mtime)) ? new Date(c.mtime).toISOString() : nowIso());
     return { coll: c.coll, id: c.id, data, mtime, baseRev: Math.max(0, Number(c.baseRev) || 0), deleted: Boolean(c.deleted) };
   }
   // Accepté si l'appareil a modifié la dernière version connue ; sinon la modification la plus récente gagne.

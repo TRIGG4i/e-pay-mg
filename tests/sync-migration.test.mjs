@@ -82,6 +82,36 @@ test('scan de reprise : une modification locale non dirty n’est pas masquée p
   assert.equal(pending.dirty['settings/main'].at, unsyncedEdit.updatedAt);
 });
 
+test('réglages sans updatedAt : le scan date à 0, pas à maintenant', async () => {
+  const imported = { company: { name: 'HELPEO Import' }, pricing: { fundingMode: 'card', fundingCardPercent: 2 } };
+  const Sync = await loadSync({
+    epaySessionV1: JSON.stringify({ token: 't'.repeat(24), device: 'Android' }),
+    epaySettingsV1: JSON.stringify(imported),
+    epaySyncV1: JSON.stringify({ lastRev: 4, shadow: { settings: { main: { rev: 4, h: 'old', deleted: false } } }, dirty: {}, lastSync: '2026-12-10T08:00:00.000Z' })
+  });
+  const before = Date.now();
+  Sync.changed('settings');
+  const pending = JSON.parse(localStorage.getItem('epaySyncV1'));
+  assert.equal(pending.dirty['settings/main'].at, 0);
+  assert.notEqual(pending.dirty['settings/main'].at, new Date(before).toISOString());
+});
+
+test('conflit : des réglages importés sans horodatage ne remplacent pas une copie distante plus récente', async () => {
+  const imported = { company: { name: 'HELPEO Import' }, pricing: { fundingMode: 'card' } };
+  const Sync = await loadSync({
+    epaySessionV1: JSON.stringify({ token: 't'.repeat(24), device: 'Android' }),
+    epaySettingsV1: JSON.stringify(imported),
+    epaySyncV1: JSON.stringify({ lastRev: 4, shadow: { settings: { main: { rev: 4, h: 'old', deleted: false } } }, dirty: {}, lastSync: '2026-12-10T08:00:00.000Z' })
+  });
+  let pushed = null;
+  mockPull(remoteNewer, body => { pushed = body; });
+  assert.equal(await Sync.syncNow(), true);
+  assert.ok(pushed.changes[0].mtime === 0 || pushed.changes[0].mtime === '1970-01-01T00:00:00.000Z');
+  const stored = JSON.parse(localStorage.getItem('epaySettingsV1'));
+  assert.equal(stored.company.name, 'HELPEO Bureau');
+  assert.equal(stored.pricing.fundingMode, 'sepa');
+});
+
 test('réglages déjà dirty : la migration conserve l’horodatage de la modification en attente', async () => {
   const Sync = await loadSync({
     epaySessionV1: JSON.stringify({ token: 't'.repeat(24), device: 'Android' }),

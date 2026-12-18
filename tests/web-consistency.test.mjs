@@ -81,7 +81,8 @@ test('devis et opérations : le mode TransferGo est enregistré et réutilisé a
   assert.doesNotMatch(core, /fundingMode: fundingOf\(q\)/);
   assert.match(core, /fundingMode: funding/);
   assert.match(core, /quoteFigures\(q\.amount, q\.currency, q\.transferType, fundingOf\(q\)\)/);
-  assert.match(core, /state\.fundingMode = fundingOf\(q\)/);
+  assert.match(core, /EpayQuoteFunding\.beginQuoteEdit/);
+  assert.doesNotMatch(core, /editQuoteCalc[\s\S]{0,400}localStorage\.setItem\('epayFundingMode'/);
   assert.match(ops, /fundingMode: q\.fundingMode === 'sepa' \? 'sepa' : 'card'/);
   assert.match(ops, /calcClient\(Number\(o\.amount\) \|\| 0, o\.currency, o\.transferType, mode\)/);
   assert.equal(EpayPricing.normalizeFundingMode('sepa'), 'sepa');
