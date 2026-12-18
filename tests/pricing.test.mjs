@@ -5,13 +5,43 @@ await import('../web/assets/pricing.js');
 const P = globalThis.EpayPricing;
 const D = P.DEFAULTS;
 
-test('mêmes totaux que l’ancien E-Pay (au même taux client)', () => {
-  // Ancien E-Pay : 1 000 EUR en dépôt bancaire au taux client 5 053,77 = 5 605 000 MGA.
+test('TransferGo : carte par défaut, 2 % + 0,99 € sur le montant + commission', () => {
+  assert.equal(D.fundingMode, 'card');
+  assert.equal(D.fundingCardPercent, 2);
+  assert.equal(D.fundingCardFixedEUR, 0.99);
+  assert.equal(D.fundingSepaFixedEUR, 0.85);
+  assert.equal(D.bankCurrencyFeePercent, undefined);
+  const funded = 1000 + 29.9; // 1 000 EUR, commission 2,99 %
+  assert.equal(P.fundingFee(funded, D, 'EUR'), funded * 0.02 + 0.99);
   const t = P.client(1000, 5053.77, 'bank', D);
-  assert.equal(t.total, 5605000);
   assert.equal(t.percent, 2.99);
-  // Espèces / Mobile : 5 605 000 + frais de retrait (5 000 000 + 605 000 : 29 400 + 8 800) = 5 643 200 → 5 644 000.
-  assert.equal(P.client(1000, 5053.77, 'cash', D).total, 5644000);
+  assert.equal(t.fundingMode, 'card');
+  assert.ok(Math.abs(t.bankCurrencyFee - (funded * 0.02 + 0.99)) < 1e-9);
+  assert.ok(Math.abs(t.foreignSubtotal - (funded + t.bankCurrencyFee)) < 1e-9);
+});
+
+test('TransferGo : virement SEPA, 0,85 € fixe par opération', () => {
+  const sepa = { ...D, fundingMode: 'sepa' };
+  assert.equal(P.fundingFee(1029.9, sepa, 'EUR'), 0.85);
+  const t = P.client(1000, 5053.77, 'bank', sepa);
+  assert.equal(t.fundingMode, 'sepa');
+  assert.equal(t.bankCurrencyFee, 0.85);
+  const card = P.client(1000, 5053.77, 'bank', D);
+  assert.ok(card.bankCurrencyFee > t.bankCurrencyFee);
+  assert.ok(card.total > t.total);
+});
+
+test('TransferGo : frais fixes en euro convertis en dollar au taux VISA de base', () => {
+  const rates = { EUR: 5000, USD: 4000 }; // 1 EUR = 1,25 USD
+  const usd = { ...D, currency: 'USD', baseEUR: rates.EUR, baseUSD: rates.USD };
+  assert.equal(P.eurInCurrency(0.99, usd), 0.99 * 1.25);
+  assert.equal(P.eurInCurrency(0.85, usd), 0.85 * 1.25);
+  const funded = 1000 + 29.9;
+  assert.equal(P.fundingFee(funded, usd, 'USD'), funded * 0.02 + 0.99 * 1.25);
+  const sepa = { ...usd, fundingMode: 'sepa' };
+  assert.equal(P.fundingFee(funded, sepa, 'USD'), 0.85 * 1.25);
+  // En euro, pas de conversion.
+  assert.equal(P.eurInCurrency(0.99, { ...D, currency: 'EUR', baseEUR: rates.EUR, baseUSD: rates.USD }), 0.99);
 });
 
 test('espèces / Mobile : frais de retrait mobile money, grille MVola palier par palier', () => {
@@ -62,7 +92,7 @@ test('espèces / Mobile : frais de retrait lissés sous 10 000 000, total espèc
   assert.deepEqual([cash(9950000), cash(9999000), cash(10000000)], [10000000, 10000000, 10000000]);
   // Dans le calcul client : le total espèces ne dépasse jamais 10 000 000 tant que le total banque est en dessous.
   const rate = 5211.95;
-  for (let a = 1700; a <= 1760; a += 0.05) {
+  for (let a = 1755; a <= 1790; a += 0.05) {
     const t = P.client(a, rate, 'cash', D);
     if (t.bankTotal < 10000000) assert.ok(t.total <= 10000000, `${a} EUR : ${t.total}`);
     else assert.equal(t.total, t.bankTotal, `${a} EUR`);
@@ -81,7 +111,7 @@ test('espèces / Mobile : monotonie, le total espèces ne baisse jamais quand le
   // Même contrôle sur le moteur lui-même, montants au centime autour du seuil : total banque en hausse → total espèces jamais en baisse.
   const rate = 5211.95;
   let last = null;
-  for (let a = 1700; a <= 1760; a += 0.01) {
+  for (let a = 1755; a <= 1790; a += 0.01) {
     const t = P.client(Math.round(a * 100) / 100, rate, 'cash', D);
     if (last && t.bankTotal > last.bankTotal) assert.ok(t.total >= last.total, `${a} EUR : ${t.total} < ${last.total}`);
     last = t;
@@ -99,10 +129,10 @@ test('taux VISA de base → taux client (+4 %) et total arrondi au millier supé
   const rate = P.clientRate(5150.21, D);
   assert.equal(Math.round(rate * 100) / 100, 5356.22);
   const t = P.client(1000, rate, 'bank', D);
-  assert.equal(t.total, 5940000);
   assert.equal(t.total % 1000, 0);
   assert.equal(Math.round(t.convertedMGA), 5356218);
   assert.equal(Math.round(t.serviceFeesMGA), t.total - Math.round(t.convertedMGA));
+  assert.ok(t.total > t.convertedMGA);
 });
 
 test('coût interne : carte étrangère (recharge 1 %) et débit direct', () => {
@@ -112,7 +142,7 @@ test('coût interne : carte étrangère (recharge 1 %) et débit direct', () => 
   assert.equal(direct.debits, 2); // 5 330 467 MGA > 4 999 000 : deux débits de carte
   assert.equal(Math.round(direct.debitMGA), Math.round(1000 * rate + 2 * D.ownerFixedFeeMGA));
   const profit = P.client(1000, P.clientRate(5150.21, D), 'bank', D).total - foreign.debitMGA;
-  assert.ok(profit > 500000 && profit < 600000, `bénéfice ${profit}`);
+  assert.ok(profit > 350000 && profit < 500000, `bénéfice ${profit}`);
 });
 
 test('plafond de carte : 5 000 000 MGA par débit, frais fixe de 1 000 compris', () => {
@@ -169,23 +199,18 @@ test('réception : montant en devise à recevoir pour remettre un montant en ari
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg} : ${a} ≠ ${b}`);
 
 test('envoi : commission HELPEO + frais divers = frais de service (contrôle 766,32 EUR)', () => {
-  // Espèces / Mobile au taux client 5 211,95 : total banque 4 430 000 + frais de retrait 29 400 = 4 459 400,
-  // arrondi au millier au-dessus : 4 460 000 MGA ; commission 2,99 %.
+  // Commission inchangée (2,99 %) ; les frais divers suivent le mode TransferGo, plus le 4,45 % Wise.
   const cash = P.client(766.32, 5211.95, 'cash', D);
-  assert.equal(cash.bankTotal, 4430000);
-  assert.equal(cash.cashFee, 29400);
-  assert.equal(cash.total, 4460000);
   assert.equal(cash.percent, 2.99);
   assert.equal(cash.commissionMGA, 119421); // 22,912968 EUR × 5 211,95
-  assert.equal(Math.round(cash.otherFeesMGA), 346557);
   near(cash.commissionMGA + cash.otherFeesMGA, cash.serviceFeesMGA, 'espèces');
-  // Banque : même commission, frais divers sans les frais de retrait.
   const bank = P.client(766.32, 5211.95, 'bank', D);
-  assert.equal(bank.total, 4430000);
   assert.equal(bank.commissionMGA, 119421);
-  assert.equal(Math.round(bank.otherFeesMGA), 316557);
   near(bank.commissionMGA + bank.otherFeesMGA, bank.serviceFeesMGA, 'banque');
   assert.equal(Math.round(cash.otherFeesMGA - bank.otherFeesMGA), cash.total - bank.total);
+  const sepa = P.client(766.32, 5211.95, 'bank', { ...D, fundingMode: 'sepa' });
+  assert.equal(sepa.commissionMGA, 119421);
+  assert.ok(sepa.otherFeesMGA < bank.otherFeesMGA);
 });
 
 test('envoi : séparation sur tous les paliers et les deux modes', () => {

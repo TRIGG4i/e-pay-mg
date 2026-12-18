@@ -46,6 +46,10 @@ test('synchronisation : opérations, conflit et suppression', () => {
     assert.equal(store.push([{ coll: 'operations', id: 'o1', deleted: true, mtime: '2026-10-24T11:00:00Z', baseRev: store.pull(0).rev }], 'A')[0].ok, true);
     assert.equal(store.pull(rev1).changes.at(-1).deleted, true);
     for (const coll of ['quotes', 'clients', 'settings']) assert.equal(store.push([{ coll, id: 'x', data: { id: 'x' } }], 'A')[0].ok, true);
+    store.push([{ coll: 'settings', id: 'main', data: { id: 'main', company: { name: 'Bureau' } }, mtime: '2026-12-18T18:00:00.000Z', baseRev: 0 }], 'B');
+    const undated = store.push([{ coll: 'settings', id: 'main', data: { id: 'main', company: { name: 'Import' } }, mtime: 0, baseRev: 0 }], 'A')[0];
+    assert.equal(undated.ok, false);
+    assert.equal(undated.record.data.company.name, 'Bureau');
     assert.throws(() => store.push([{ coll: 'invoices', id: 'x', data: {} }]), /Collection inconnue/);
     assert.throws(() => store.push([{ coll: 'quotes', id: 'x', data: [] }]), /Donnée invalide/);
   } finally { done(); }

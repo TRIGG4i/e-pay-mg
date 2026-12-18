@@ -8,26 +8,10 @@
   const KEY = 'epaySettingsV1', S = window.EpaySync, D = EpayPricing.DEFAULTS;
   const clone = o => JSON.parse(JSON.stringify(o));
   const DEBIT_MODES = { foreign: 'Carte étrangère (recharge)', direct: 'Débit direct' };
+  const FUNDING_MODES = { card: 'Carte / Apple Pay / Google Pay', sepa: 'Virement SEPA' };
+  const Core = window.EpaySettingsCore;
   // Valeurs d'origine : celles du code, tant que rien n'a été modifié.
-  const DEFAULTS = {
-    company: { name: OFFICE.name, slogan: OFFICE.slogan, phone: '', email: '', address: '', nif: '', stat: '', legal: OFFICE.legal },
-    payment: { mvola: '', orange: '', airtel: '', bankHolder: '', bankName: '', rib: '' },
-    docs: { quotePrefix: DOCS.prefixes.quote, operationPrefix: DOCS.prefixes.operation, receiptPrefix: DOCS.prefixes.receipt, quoteValidityDays: DOCS.quoteValidityDays, quoteNote: DOCS.quoteNote, receiptNote: DOCS.receiptNote },
-    pricing: {
-      t1max: D.tiers[0].below, t1: D.tiers[0].percent, t2max: D.tiers[1].below, t2: D.tiers[1].percent, t3: D.tiers[2].percent,
-      clientVisaFeePercent: D.clientVisaFeePercent, bankCurrencyFeePercent: D.bankCurrencyFeePercent, cardFeePercent: D.cardFeePercent,
-      fixedVisaFeeMGA: D.fixedVisaFeeMGA, cashWithdrawalMaxMGA: D.cashWithdrawalMaxMGA, cashFreeFromMGA: D.cashFreeFromMGA, roundTo: D.roundTo
-    },
-    receive: { receiveVisaFeePercent: D.receiveVisaFeePercent, receiveRoundTo: D.receiveRoundTo },
-    costs: { ownerVisaFeePercent: D.ownerVisaFeePercent, rechargeFeePercent: D.rechargeFeePercent, ownerFixedFeeMGA: D.ownerFixedFeeMGA, ownerCardLimitMGA: D.ownerCardLimitMGA, debitMode: 'foreign' },
-    rates: { eur: 0, usd: 0, eurIn: 0, usdIn: 0 },
-    messages: {
-      quote: 'Bonjour {client}, voici votre devis {entreprise} :',
-      status: 'Bonjour {client}, votre opération {operation} ({montant}) : {statut}.{reference}\n{entreprise}',
-      reminder: 'Bonjour {client}, petit rappel : il reste {reste} à régler pour l’opération {operation} ({montant}). Merci !\n{entreprise}',
-      receipt: 'Bonjour {client}, voici le reçu de votre opération {operation} :'
-    }
-  };
+  const DEFAULTS = Core.makeDefaults(D, OFFICE, DOCS);
   const SECTIONS = [
     { id: 'company', title: 'Entreprise', sub: 'Émetteur imprimé sur les devis et les reçus', fields: [
       ['name', 'Nom'], ['slogan', 'Slogan'], ['phone', 'Téléphone'], ['email', 'E-mail'], ['address', 'Adresse', 'wide'], ['nif', 'NIF'], ['stat', 'STAT'],
@@ -40,7 +24,11 @@
     { id: 'pricing', title: 'Tarifs client', sub: 'Commission et frais inclus dans le total client', fields: [
       ['t1max', 'Tranche 1 : montant inférieur à (devise)', 'num'], ['t1', 'Commission tranche 1 (%)', 'num'], ['t2max', 'Tranche 2 : montant inférieur à', 'num'],
       ['t2', 'Commission tranche 2 (%)', 'num'], ['t3', 'Commission au-delà (%)', 'num'], ['clientVisaFeePercent', 'Marge sur le taux VISA (%)', 'num'],
-      ['bankCurrencyFeePercent', 'Frais bancaires en devise (%)', 'num'], ['cardFeePercent', 'Frais de carte (%)', 'num'], ['fixedVisaFeeMGA', 'Frais fixe VISA (MGA)', 'num'],
+      ['fundingMode', 'Recharge TransferGo par défaut', FUNDING_MODES, 'Carte européenne par défaut. Le calcul peut changer de mode pour une opération.', 'wide'],
+      ['fundingCardPercent', 'Carte / Apple Pay / Google Pay (%)', 'num', '2 % du montant rechargé (envoi + commission), plus le frais fixe.'],
+      ['fundingCardFixedEUR', 'Carte / Apple Pay / Google Pay : frais fixe (€)', 'num', '0,99 € par opération, converti en dollar si le calcul est en USD.'],
+      ['fundingSepaFixedEUR', 'Virement SEPA : frais fixe (€)', 'num', '0,85 € par opération.'],
+      ['cardFeePercent', 'Frais de carte (%)', 'num'], ['fixedVisaFeeMGA', 'Frais fixe VISA (MGA)', 'num'],
       ['cashWithdrawalMaxMGA', 'Espèces / Mobile : plafond d’un retrait (MGA)', 'num', 'Frais de retrait mobile money (grille MVola, la même chez Orange Money et Airtel Money) : le total se retire en retraits de ce montant au plus. 5000000 par défaut.'],
       ['cashFreeFromMGA', 'Espèces / Mobile : sans frais de retrait dès (MGA)', 'num', 'À partir de ce total, même total qu’en Banque ; juste en dessous, les frais de retrait sont plafonnés pour que le total ne dépasse pas ce seuil. 10000000 par défaut, 0 = toujours des frais de retrait.'],
       ['roundTo', 'Arrondi du total (MGA)', 'num', 'Total arrondi au-dessus : 1000 par défaut.']] },
@@ -61,23 +49,9 @@
   ];
 
   const readStored = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || 'null'); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } };
-  // Anciennes valeurs d'origine (E-Pay MG, premier slogan HELPEO, frais de réception à 4 % avant le 10/12/2026) :
-  // remplacées par les valeurs actuelles tant qu'elles n'ont pas été modifiées.
-  const LEGACY = {
-    receive: { receiveVisaFeePercent: [4] },
-    company: { name: ['E-Pay MG'], slogan: ['Paiements en devise', 'On vous aide à régler ça'] },
-    docs: { quotePrefix: ['EP'], quoteNote: ['Le total correspond au montant converti augmenté des frais de service et de traitement applicables.'] }
-  };
-  // Seules les clés connues sont reprises, au bon type ; une clé absente garde sa valeur d'origine.
-  function merged(stored) {
-    const out = clone(DEFAULTS);
-    for (const [sec, fields] of Object.entries(out)) for (const k of Object.keys(fields)) {
-      const v = stored?.[sec]?.[k];
-      if (v === undefined || v === null || LEGACY[sec]?.[k]?.includes(v)) continue;
-      out[sec][k] = typeof fields[k] === 'number' ? (Number.isFinite(Number(v)) ? Number(v) : fields[k]) : String(v);
-    }
-    return out;
-  }
+  // Seules les clés connues sont reprises, au bon type ; une clé absente ou une ancienne valeur d'origine
+  // (réception 4 %, recharge Wise 4,45 %, E-Pay MG) garde la valeur actuelle.
+  const merged = stored => Core.merged(stored, DEFAULTS);
   function validate(s) {
     const d = s.docs, t = s.pricing, c = s.costs, r = s.rates, v = s.receive;
     if (!s.company.name) return 'Indique le nom de l’entreprise.';
@@ -85,7 +59,9 @@
     if (new Set([d.quotePrefix, d.operationPrefix, d.receiptPrefix]).size < 3) return 'Les préfixes des devis, des opérations et des reçus doivent être différents.';
     if (!(Number.isInteger(d.quoteValidityDays) && d.quoteValidityDays >= 0 && d.quoteValidityDays <= 30)) return 'Validité du devis : de 0 à 30 jours.';
     if (!(t.t1max > 0 && t.t2max > t.t1max)) return 'Tarifs : la tranche 2 doit commencer au-dessus de la tranche 1.';
-    for (const k of ['t1', 't2', 't3', 'clientVisaFeePercent', 'bankCurrencyFeePercent', 'cardFeePercent']) if (!(t[k] >= 0 && t[k] <= 50)) return 'Les pourcentages des tarifs vont de 0 à 50 %.';
+    for (const k of ['t1', 't2', 't3', 'clientVisaFeePercent', 'fundingCardPercent', 'cardFeePercent']) if (!(t[k] >= 0 && t[k] <= 50)) return 'Les pourcentages des tarifs vont de 0 à 50 %.';
+    if (!FUNDING_MODES[t.fundingMode]) return 'Mode de recharge TransferGo inconnu.';
+    if (!(t.fundingCardFixedEUR >= 0 && t.fundingSepaFixedEUR >= 0)) return 'Frais TransferGo : montants en euro positifs.';
     if (!(t.fixedVisaFeeMGA >= 0 && t.roundTo >= 0)) return 'Frais fixe et arrondi : nombres positifs.';
     if (!(t.cashWithdrawalMaxMGA >= 1000 && t.cashWithdrawalMaxMGA <= 5000000)) return 'Plafond d’un retrait : de 1 000 à 5 000 000 MGA (le haut de la grille de retrait).';
     if (!(t.cashFreeFromMGA >= 0)) return 'Seuil sans frais de retrait : 0 ou un montant positif.';
@@ -106,7 +82,8 @@
     DOCS.quoteNote = d.quoteNote || DEFAULTS.docs.quoteNote;
     TARIFS = {
       ...D, tiers: [{ below: t.t1max, percent: t.t1 }, { below: t.t2max, percent: t.t2 }, { below: null, percent: t.t3 }],
-      clientVisaFeePercent: t.clientVisaFeePercent, bankCurrencyFeePercent: t.bankCurrencyFeePercent, cardFeePercent: t.cardFeePercent,
+      clientVisaFeePercent: t.clientVisaFeePercent, fundingMode: t.fundingMode === 'sepa' ? 'sepa' : 'card',
+      fundingCardPercent: t.fundingCardPercent, fundingCardFixedEUR: t.fundingCardFixedEUR, fundingSepaFixedEUR: t.fundingSepaFixedEUR, cardFeePercent: t.cardFeePercent,
       fixedVisaFeeMGA: t.fixedVisaFeeMGA, cashWithdrawalMaxMGA: t.cashWithdrawalMaxMGA, cashFreeFromMGA: t.cashFreeFromMGA, roundTo: t.roundTo,
       ownerVisaFeePercent: k.ownerVisaFeePercent, rechargeFeePercent: k.rechargeFeePercent, ownerFixedFeeMGA: k.ownerFixedFeeMGA, ownerCardLimitMGA: k.ownerCardLimitMGA,
       receiveVisaFeePercent: s.receive.receiveVisaFeePercent, receiveRoundTo: s.receive.receiveRoundTo
@@ -138,8 +115,8 @@
     const open = new Set([...el('settingsForms').querySelectorAll('details[open]')].map(d => d.dataset.sec));
     el('settingsForms').innerHTML = SECTIONS.map(sec => '<details class="card settings-card" data-sec="' + sec.id + '"' + (open.has(sec.id) ? ' open' : '') + '>'
       + '<summary><div><h2>' + esc(sec.title) + '</h2><p>' + esc(sec.sub) + '</p></div><svg class="icon sm"><use href="#i-chevron"/></svg></summary>'
-      + '<div class="invoice-grid settings-grid">' + sec.fields.map(([k, label, kind = '', hint = '']) => {
-        const wide = kind === 'wide' || kind === 'text' ? ' class="invoice-wide"' : '';
+      + '<div class="invoice-grid settings-grid">' + sec.fields.map(([k, label, kind = '', hint = '', layout = '']) => {
+        const wide = kind === 'wide' || kind === 'text' || layout === 'wide' ? ' class="invoice-wide"' : '';
         return '<label' + wide + '>' + esc(label) + input(sec.id, k, kind, current[sec.id][k]) + (hint ? '<small class="field-hint">' + esc(hint) + '</small>' : '') + '</label>';
       }).join('') + '</div></details>').join('');
   }
@@ -157,6 +134,14 @@
     window.EpaySync?.changed('settings');
     return true;
   }
+  // Migration d'anciennes valeurs : écriture locale seulement, horodatage conservé, pas d'envoi
+  // prioritaire vers les autres appareils. Une vraie sauvegarde utilisateur continue d'utiliser store().
+  function persistMigration() {
+    const stored = readStored();
+    if (!stored || !Core.needsRewrite(stored, current, DEFAULTS)) return false;
+    try { localStorage.setItem(KEY, JSON.stringify(Core.migratedRecord(stored, current))); } catch { setStatus('Mémoire du navigateur pleine : réglages non enregistrés.', true); return false; }
+    return true;
+  }
   function save() {
     const next = readForm(), error = validate(next);
     if (error) { setStatus(error, true); showToast(error, 'error'); return; }
@@ -172,7 +157,13 @@
     apply(current); render(); refreshViews();
     setStatus('Réglages d’origine rétablis.');
   }
-  function reload() { current = merged(readStored()); apply(current); render(); refreshViews(); }
+  function reload() {
+    const stored = readStored();
+    current = merged(stored);
+    apply(current);
+    persistMigration();
+    render(); refreshViews();
+  }
 
   // ---------- Sauvegarde : tout dans un fichier ; l'import fusionne sans doublon ----------
   const BACKUP = { quotes: 'epayQuotesV2', operations: 'epayOperationsV1', clients: 'epayClientsV1', settings: KEY, quoteSeq: 'epayQuoteSequenceV2', operationSeq: 'epayOperationSeqV1', receiptSeq: 'epayReceiptSequenceV1' };
@@ -201,7 +192,7 @@
       state.quotes = readStore(BACKUP.quotes, []).filter(x => x && x.id).map(normalizeQuote); renderQuotes();
       window.EpayOperations?.reload(); window.EpayClients?.reload(); reload(); window.EpaySync?.changed();
       el('backupStatus').textContent = `Import terminé : ${q.added} devis, ${o.added} opérations et ${c.added} clients ajoutés, les autres mis à jour s’ils étaient plus récents.`;
-    } catch (e) { el('backupStatus').textContent = `Import impossible : ${e.message || 'fichier illisible'}.`; }
+    } catch (e) { console.error('HELPEO import :', e); el('backupStatus').textContent = `Import impossible : ${EpayErrors.userFacingError(e, 'fichier illisible')}.`; }
   }
   el('backupExport').addEventListener('click', exportBackup);
   el('backupImportBtn').addEventListener('click', () => el('backupImport').click());
@@ -223,7 +214,7 @@
   }
   async function busy(button, fn) {
     button.disabled = true; account('');
-    try { await fn(); } catch (e) { account(e.message || 'Erreur', true); } finally { button.disabled = false; }
+    try { await fn(); } catch (e) { console.error('HELPEO compte :', e); account(EpayErrors.userFacingError(e, 'Action impossible pour le moment. Réessaie.'), true); } finally { button.disabled = false; }
   }
   function takeActivation() {
     const m = /(?:^#|&)activer=([A-Za-z0-9_-]{20,})/.exec(location.hash);
@@ -240,7 +231,7 @@
       const list = await S.sessions();
       box.innerHTML = list.map(d => '<div class="device-row"><div><strong>' + esc(d.device) + (d.current ? ' · cet appareil' : '') + '</strong><span>Connecté ' + esc(EpayUI.ago(d.created)) + ' · vu ' + esc(EpayUI.ago(d.lastSeen)) + '</span></div>'
         + (d.current ? '' : '<button type="button" class="secondary" data-revoke="' + esc(d.id) + '">Retirer</button>') + '</div>').join('') || '<p class="field-hint">Aucun appareil.</p>';
-    } catch (e) { box.innerHTML = '<p class="field-hint">' + esc(e.message || 'Liste indisponible') + '</p>'; }
+    } catch (e) { console.error('HELPEO appareils :', e); box.innerHTML = '<p class="field-hint">' + esc(EpayErrors.userFacingError(e, 'Liste des appareils indisponible. Réessaie.')) + '</p>'; }
   }
 
   if (S) {
@@ -297,5 +288,8 @@
   el('appReload').addEventListener('click', () => location.reload());
   window.EpaySettings = { get: () => clone(current), messages: () => ({ ...current.messages }), reload };
   render(); renderAccount(); takeActivation();
-  if (readStored()) refreshViews();
+  if (readStored()) {
+    persistMigration();
+    refreshViews();
+  }
 })();

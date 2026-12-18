@@ -44,6 +44,15 @@
       seen.add(r.id);
       const k = `${coll}/${r.id}`, h = hash(r), d = st.dirty[k];
       if (sh[r.id] && !sh[r.id].deleted && sh[r.id].h === h) { delete st.dirty[k]; continue; }
+      // Réglages : l'horodatage enregistré fait foi, pour qu'une migration locale
+      // (updatedAt inchangé) ne passe pas pour une modification plus récente qu'un autre appareil.
+      // Sans updatedAt (sauvegarde importée), on date à 0 : la copie distante gagne.
+      if (coll === 'settings') {
+        const at = stamp(r) || 0;
+        if (!d || d.h !== h) st.dirty[k] = { h, at };
+        else if (!stamp(r) && d.at !== 0 && d.at !== '0') st.dirty[k] = { h, at: 0 };
+        continue;
+      }
       if (!d || d.h !== h) st.dirty[k] = { h, at: sh[r.id] ? now : (stamp(r) || now) };
     }
     for (const [id, s] of Object.entries(sh)) {
@@ -62,16 +71,22 @@
   };
   class ApiError extends Error { constructor(message, code) { super(message); this.code = code; } }
   async function api(path, body, { auth = true, timeout = 25000, method = 'POST' } = {}) {
-    if (!API) throw new ApiError('serveur HELPEO non configuré', 0);
+    if (!API) throw new ApiError('Le serveur HELPEO n’est pas configuré.', 0);
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), timeout);
     let res;
     try {
       res = await fetch(`${API}${path}`, { method, signal: ctl.signal, headers: { 'Content-Type': 'application/json', ...(auth && session ? { Authorization: `Bearer ${session.token}` } : {}) }, body: method === 'GET' ? undefined : JSON.stringify(body || {}) });
-    } catch (e) { throw new ApiError(e.name === 'AbortError' ? 'serveur trop lent, réessaie' : 'pas de connexion au serveur', 0); }
+    } catch (e) {
+      console.warn('HELPEO synchro :', e);
+      throw new ApiError(EpayErrors.userFacingError(e, 'Pas de connexion au serveur. Réessaie.'), 0);
+    }
     finally { clearTimeout(t); }
     const data = await res.json().catch(() => ({}));
     if (res.status === 401 && auth && session) dropSession('Session expirée : reconnecte-toi dans Réglages.');
-    if (!res.ok) throw new ApiError(data.error || `erreur ${res.status}`, res.status);
+    if (!res.ok) {
+      console.warn('HELPEO API :', res.status, data.error || '');
+      throw new ApiError(EpayErrors.userFacingError({ message: data.error }, 'Le serveur HELPEO est indisponible. Réessaie.'), res.status);
+    }
     return data;
   }
   function dropSession(message) {
@@ -104,7 +119,8 @@
       if (!COLLS[coll]) { delete st.dirty[k]; continue; }
       const rec = (lists[coll] ||= read(coll)).find(r => r.id === id);
       const baseRev = st.shadow[coll]?.[id]?.rev || 0;
-      const change = rec ? { coll, id, data: rec, mtime: d.at, baseRev } : { coll, id, deleted: true, mtime: d.at, baseRev };
+      const mtime = d.at === 0 || d.at === '0' ? '1970-01-01T00:00:00.000Z' : d.at;
+      const change = rec ? { coll, id, data: rec, mtime, baseRev } : { coll, id, deleted: true, mtime, baseRev };
       const size = rec ? JSON.stringify(rec).length : 80;
       if (out.length && (out.length >= BATCH || bytes + size > BATCH_BYTES)) break;
       out.push({ change, h: rec ? hash(rec) : 'deleted' }); bytes += size;
@@ -170,7 +186,7 @@
       setStatus({ state: 'idle', error: '' });
       return true;
     } catch (e) {
-      if (session) setStatus({ state: e.code === 0 ? 'offline' : 'error', error: e.message });
+      if (session) setStatus({ state: e.code === 0 ? 'offline' : 'error', error: EpayErrors.userFacingError(e, 'Synchronisation impossible. Réessaie.') });
       return false;
     } finally {
       running = false;

@@ -64,7 +64,7 @@
 
   const fromQuoteFields = q => ({
     quoteId: q.id, quoteRef: q.number, clientId: q.clientId || '', client: q.client || '', phone: q.phone || '', address: q.address || '',
-    currency: q.currency, amount: Number(q.amount) || 0, transferType: q.transferType, rate: Number(q.rate) || 0,
+    currency: q.currency, amount: Number(q.amount) || 0, transferType: q.transferType, fundingMode: q.fundingMode === 'sepa' ? 'sepa' : 'card', rate: Number(q.rate) || 0,
     totalMGA: Number(q.totalMGA) || 0, serviceFeesMGA: Number(q.serviceFeesMGA) || 0, estCostMGA: estimate(q.amount, q.currency)
   });
   // Devis accepté → opération (une seule par devis). Tant que rien n'est payé ni envoyé, elle suit le devis.
@@ -83,7 +83,7 @@
   }
   function fromQuote(q) {
     ensureForQuote(q).then(o => { renderList(); open(o.id); showToast(`Opération ${o.number} : indique le bénéficiaire, puis enregistre le règlement du client.`, 'info'); })
-      .catch(err => showToast(`Opération impossible : ${err.message || 'erreur'}`, 'error'));
+      .catch(err => { console.error('HELPEO opération :', err); showToast(`Opération impossible : ${EpayErrors.userFacingError(err, 'réessaie.')}`, 'error'); });
   }
 
   // ---------- Messages au client ----------
@@ -272,7 +272,8 @@
   }
   function openNew(prefill = {}) {
     editing = null;
-    draft = { client: '', phone: '', address: '', clientId: '', currency: state.currency, amount: 0, transferType: 'bank', totalMGA: 0, note: '', beneficiary: emptyBenef(), ...prefill };
+    draft = { client: '', phone: '', address: '', clientId: '', currency: state.currency, amount: 0, transferType: 'bank', fundingMode: typeof fundingMode === 'function' ? fundingMode() : 'card', totalMGA: 0, note: '', beneficiary: emptyBenef(), ...prefill };
+    draft.fundingMode = draft.fundingMode === 'sepa' ? 'sepa' : 'card';
     if (draft.amount && !prefill.totalMGA) recalc(draft);
     renderSheet(); EpayUI.openSheet('operationSheet');
   }
@@ -289,9 +290,11 @@
   }
   // Total, taux et coût recalculés aux taux du jour (montant, devise ou mode modifié).
   function recalc(o) {
-    const t = calcClient(Number(o.amount) || 0, o.currency, o.transferType);
+    const mode = o.fundingMode === 'sepa' ? 'sepa' : 'card';
+    o.fundingMode = mode;
+    const t = calcClient(Number(o.amount) || 0, o.currency, o.transferType, mode);
     if (!t) return false;
-    Object.assign(o, { totalMGA: t.total, rate: t.rate, serviceFeesMGA: t.serviceFeesMGA });
+    Object.assign(o, { totalMGA: t.total, rate: t.rate, serviceFeesMGA: t.serviceFeesMGA, fundingMode: mode });
     return true;
   }
   function linkClient(o) {
@@ -346,7 +349,7 @@
   el('operationBody').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const act = b.dataset.act;
-    if (act === 'create') { create().catch(err => showToast(`Création impossible : ${err.message || 'erreur'}`, 'error')); return; }
+    if (act === 'create') { create().catch(err => { console.error('HELPEO opération :', err); showToast(`Création impossible : ${EpayErrors.userFacingError(err, 'réessaie.')}`, 'error'); }); return; }
     const o = get(editing); if (!o) return;
     if (act === 'next') {
       if (o.status === 'attente') {
@@ -376,7 +379,7 @@
       EpayUI.closeSheet('operationSheet'); setView('quotes'); openQuote(q); return;
     } else if (act === 'client') { window.EpayClients?.open(o.clientId); return; }
     else if (act === 'repeat') {
-      openNew({ clientId: o.clientId, client: o.client, phone: o.phone, address: o.address, currency: o.currency, amount: o.amount, transferType: o.transferType, beneficiary: { ...emptyBenef(), ...o.beneficiary } });
+      openNew({ clientId: o.clientId, client: o.client, phone: o.phone, address: o.address, currency: o.currency, amount: o.amount, transferType: o.transferType, fundingMode: o.fundingMode === 'sepa' ? 'sepa' : 'card', beneficiary: { ...emptyBenef(), ...o.beneficiary } });
       showToast('Nouvelle opération préremplie : vérifie le montant, puis « Créer l’opération ».', 'info'); return;
     } else if (act === 'delete') { removeOp(o); return; }
     else return;
