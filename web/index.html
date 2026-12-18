@@ -83,6 +83,13 @@
             <button class="segment" data-transfer-type="cash">Espèces / Mobile</button>
           </div>
         </div>
+        <div class="segment-wrap">
+          <div class="field-label"><span>Recharge TransferGo</span><span id="fundingModeHint">2 % + 0,99 €</span></div>
+          <div class="segmented" role="group" aria-label="Mode de recharge TransferGo">
+            <button type="button" class="segment active" data-funding-mode="card">Carte</button>
+            <button type="button" class="segment" data-funding-mode="sepa">Virement SEPA</button>
+          </div>
+        </div>
         </div>
 
         <div class="calc-result">
@@ -433,9 +440,9 @@
   <script>
     // Aucune erreur ne doit passer inaperçue sur le téléphone : elle s'affiche en haut de l'écran.
     (()=>{
-      const show=m=>{const t=document.getElementById('toast');if(!t)return;t.textContent=`Erreur de l’app : ${m}. Recharge la page ; si ça revient, envoie-moi ce message.`;t.className='toast error';t.hidden=false;clearTimeout(window.__toastTimer);window.__toastTimer=setTimeout(()=>{t.hidden=true},9000)};
-      window.addEventListener('error',e=>{if(e.message)show(e.message)});
-      window.addEventListener('unhandledrejection',e=>{const r=e.reason;if(r instanceof Error&&!(r instanceof TypeError&&/fetch|network|load failed/i.test(r.message))&&r.name!=='AbortError')show(r.message)});
+      const show=()=>{const t=document.getElementById('toast');if(!t)return;t.textContent='Un problème est survenu. Recharge la page ; si ça revient, dis-le-moi.';t.className='toast error';t.hidden=false;clearTimeout(window.__toastTimer);window.__toastTimer=setTimeout(()=>{t.hidden=true},9000)};
+      window.addEventListener('error',e=>{console.error('HELPEO :',e.error||e.message);if(e.message)show()});
+      window.addEventListener('unhandledrejection',e=>{const r=e.reason;console.error('HELPEO :',r);if(r instanceof Error&&!(r instanceof TypeError&&/fetch|network|load failed/i.test(r.message))&&r.name!=='AbortError')show()});
     })();
   </script>
   <script>

@@ -128,3 +128,17 @@ test('journal : un échec complet (aucun taux) garde le cache et n\'écrit rien'
   assert.equal((await getBaseRates({ force: true })).source, 'market');
   assert.equal(lines.length, 1);
 });
+
+test('chargement : une exception conserve le cache et journalise l’échec', async () => {
+  const lines = [];
+  let n = 0;
+  const getBaseRates = makeBaseRates(async () => {
+    if (n++) throw new Error('Visa timeout');
+    return visa;
+  }, line => lines.push(line), () => AT.getTime());
+  assert.equal((await getBaseRates({ force: true })).source, 'visa');
+  assert.equal((await getBaseRates({ force: true })).source, 'visa');
+  assert.equal(lines.length, 2);
+  assert.match(lines[1], /échec du chargement/);
+  assert.match(lines[1], /Visa timeout/);
+});

@@ -142,12 +142,18 @@ async function loadBaseRates() {
       if (currency !== 'USD') { const r = await viaDirect(currency); if (r) rates[currency] = r; }
       const back = await viaDirect(currency, true); if (back) receive[currency] = back;
     }
-    return { source: 'visa', rates, receive: { ...rates, ...receive } };
+    if (rates.EUR && rates.USD) return { source: 'visa', rates, receive: { ...rates, ...receive } };
+    console.warn(`[${new Date().toISOString()}] Taux : Visa direct incomplet (EUR ${rates.EUR ? 'ok' : 'absent'}, USD ok), navigateur`);
+  } else {
+    console.warn(`[${new Date().toISOString()}] Taux : Visa direct indisponible, navigateur`);
   }
-  const browser = await viaBrowser().catch(() => null);
-  if (browser) return { source: 'visa', rates: browser.rates, receive: { ...browser.rates, ...browser.receive } };
+  const browser = await viaBrowser().catch(error => { console.warn(`[${new Date().toISOString()}] Taux : navigateur Visa (${error?.message || error})`); return null; });
+  if (browser?.rates?.EUR && browser?.rates?.USD) return { source: 'visa', rates: browser.rates, receive: { ...browser.rates, ...browser.receive } };
+  if (browser) console.warn(`[${new Date().toISOString()}] Taux : navigateur Visa incomplet, marché`);
+  else console.warn(`[${new Date().toISOString()}] Taux : navigateur Visa indisponible, marché`);
   const market = await viaMarket();
-  if (market) return { source: 'market', rates: market, receive: market };
+  if (market?.USD && market?.EUR) return { source: 'market', rates: market, receive: market };
+  console.warn(`[${new Date().toISOString()}] Taux : aucun taux obtenu (Visa et marché)`);
   return null;
 }
 
@@ -177,6 +183,10 @@ export function makeBaseRates(load, log = console.log, now = Date.now) {
             cache = { ...result, fetchedAt: now() };
             if (line) log(line);
           }
+          return cache;
+        })
+        .catch(error => {
+          log(`[${new Date(now()).toISOString()}] Taux : échec du chargement (${error?.message || error}), derniers taux conservés`);
           return cache;
         })
         .finally(() => { inflight = null; });

@@ -73,6 +73,30 @@ test('carte réception : taux appliqué et commission HELPEO, sans frais divers'
   assert.match(card, /Commission HELPEO/);
 });
 
+test('calculateur : choix TransferGo carte ou virement SEPA, sans ancien 4,45 %', () => {
+  assert.match(html, /data-funding-mode="card"/);
+  assert.match(html, /data-funding-mode="sepa"/);
+  assert.match(html, /Carte/);
+  assert.match(html, /Virement SEPA/);
+  assert.doesNotMatch(html, /4,45|4\.45|Wise/);
+  const settings = read('assets/settings.js') + read('assets/settings-core.js');
+  assert.match(settings, /Carte \/ Apple Pay \/ Google Pay/);
+  assert.match(settings, /Virement SEPA/);
+  assert.doesNotMatch(read('assets/pricing.js'), /bankCurrencyFeePercent:\s*4\.45/);
+});
+
+test('erreurs visibles : plus de message brut du navigateur ni de code HTTP', () => {
+  const core = read('assets/app-core.js'), sync = read('assets/sync.js'), settings = read('assets/settings.js');
+  assert.match(core, /EpayErrors\.userFacingError/);
+  assert.doesNotMatch(core, /e\.message \|\| 'réseau'/);
+  assert.doesNotMatch(core, /serveur \$\{res\.status\}/);
+  assert.match(sync, /EpayErrors\.userFacingError/);
+  assert.doesNotMatch(sync, /erreur \$\{res\.status\}/);
+  assert.match(settings, /EpayErrors\.userFacingError/);
+  assert.match(html, /Un problème est survenu/);
+  assert.doesNotMatch(html, /Erreur de l’app : \$\{m\}/);
+});
+
 test('Copier (devis et carte réception) : une image dans le presse-papiers, le texte en secours', () => {
   const core = read('assets/app-core.js'), exp = read('assets/export-image.js');
   assert.match(exp, /new ClipboardItem\(\{\s*'image\/png'/);

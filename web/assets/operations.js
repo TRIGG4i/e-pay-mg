@@ -83,7 +83,7 @@
   }
   function fromQuote(q) {
     ensureForQuote(q).then(o => { renderList(); open(o.id); showToast(`Opération ${o.number} : indique le bénéficiaire, puis enregistre le règlement du client.`, 'info'); })
-      .catch(err => showToast(`Opération impossible : ${err.message || 'erreur'}`, 'error'));
+      .catch(err => { console.error('HELPEO opération :', err); showToast(`Opération impossible : ${EpayErrors.userFacingError(err, 'réessaie.')}`, 'error'); });
   }
 
   // ---------- Messages au client ----------
@@ -346,7 +346,7 @@
   el('operationBody').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const act = b.dataset.act;
-    if (act === 'create') { create().catch(err => showToast(`Création impossible : ${err.message || 'erreur'}`, 'error')); return; }
+    if (act === 'create') { create().catch(err => { console.error('HELPEO opération :', err); showToast(`Création impossible : ${EpayErrors.userFacingError(err, 'réessaie.')}`, 'error'); }); return; }
     const o = get(editing); if (!o) return;
     if (act === 'next') {
       if (o.status === 'attente') {

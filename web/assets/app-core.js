@@ -57,10 +57,12 @@ function loadRates() {
 const savedRates = loadRates();
 const savedMode = (() => { try { return localStorage.getItem('epayInternalDebitMode'); } catch { return null; } })();
 const savedFlow = (() => { try { return localStorage.getItem('epayCalcFlow'); } catch { return null; } })();
+const savedFunding = (() => { try { return localStorage.getItem('epayFundingMode'); } catch { return null; } })();
 
 const state = {
   currency: 'EUR', transferType: 'bank', view: 'client', flow: savedFlow === 'in' ? 'in' : 'out',
   debitMode: savedMode === 'direct' || savedMode === 'foreign' ? savedMode : null,
+  fundingMode: savedFunding === 'sepa' || savedFunding === 'card' ? savedFunding : null,
   base: savedRates.base, receive: savedRates.receive, ratesAt: savedRates.at, ratesSource: savedRates.source, ratesBusy: false,
   quotes: readStore('epayQuotesV2', []).filter(q => q && q.id).map(normalizeQuote),
   editingQuoteId: null, editingQuoteBase: null, draftNumber: null, draftId: null, pendingQuoteId: null, prefill: null, nextPrefill: null,
@@ -71,7 +73,9 @@ const baseRate = cur => (MANUAL_BASE[cur] > 0 ? MANUAL_BASE[cur] : Number(state.
 const clientRateFor = cur => P.clientRate(baseRate(cur), TARIFS);
 const ownerRateFor = cur => P.ownerRate(baseRate(cur), TARIFS);
 const debitMode = () => state.debitMode || DEFAULT_DEBIT_MODE;
-const calcClient = (amount, cur, type) => P.client(amount, clientRateFor(cur), type, TARIFS);
+const fundingMode = () => (state.fundingMode === 'sepa' || state.fundingMode === 'card' ? state.fundingMode : (TARIFS.fundingMode === 'sepa' ? 'sepa' : 'card'));
+const pricingCfg = cur => ({ ...TARIFS, currency: cur, baseEUR: baseRate('EUR'), baseUSD: baseRate('USD'), fundingMode: fundingMode() });
+const calcClient = (amount, cur, type) => P.client(amount, clientRateFor(cur), type, pricingCfg(cur));
 const calcOwner = (amount, cur, mode) => P.owner(amount, ownerRateFor(cur), mode || debitMode(), TARIFS);
 const receiveBase = cur => (MANUAL_RECEIVE[cur] > 0 ? MANUAL_RECEIVE[cur] : Number(state.receive[cur]) || P.FALLBACK_RECEIVE[cur]);
 const calcReceive = (amount, cur) => P.receive(amount, receiveBase(cur), TARIFS);
@@ -97,20 +101,24 @@ function renderRateStatus() {
 async function refreshVisa({ force = false, quiet = false } = {}) {
   if (state.ratesBusy) return false;
   state.ratesBusy = true; $('refreshRates').disabled = true; renderRateStatus();
-  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 25000);
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), force ? 40000 : 25000);
   try {
     const res = await fetch(`${window.EPAY.apiBase}/api/rates${force ? '?force=1' : ''}`, { signal: ctrl.signal, cache: 'no-store' });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `serveur ${res.status}`);
+    if (!res.ok) {
+      console.warn('HELPEO taux :', res.status, data.error || '');
+      throw new Error(EpayErrors.userFacingError({ message: data.error }, 'Les taux VISA sont indisponibles pour le moment.'));
+    }
     const eur = Number(data.rates?.EUR?.base), usd = Number(data.rates?.USD?.base);
-    if (!(eur > 0 && usd > 0)) throw new Error('réponse incomplète');
+    if (!(eur > 0 && usd > 0)) throw new Error('Les taux reçus sont incomplets.');
     const inEur = Number(data.receive?.EUR?.base), inUsd = Number(data.receive?.USD?.base);
     state.base = { EUR: eur, USD: usd }; state.ratesAt = data.observedAt || new Date().toISOString(); state.ratesSource = data.source === 'market' ? 'market' : 'visa';
     if (inEur > 0 && inUsd > 0) state.receive = { EUR: inEur, USD: inUsd };
     try { localStorage.setItem('epayAppRates', JSON.stringify({ date: state.ratesAt, base: state.base, receive: state.receive, source: state.ratesSource })); } catch {}
     return true;
   } catch (e) {
-    if (!quiet) showToast(`Taux non actualisés (${e.name === 'AbortError' ? 'délai dépassé' : e.message || 'réseau'}) : derniers taux connus utilisés.`, 'warn');
+    console.warn('HELPEO taux :', e);
+    if (!quiet) showToast(`Taux non actualisés : ${EpayErrors.userFacingError(e, 'derniers taux connus utilisés.')} Les derniers taux connus restent affichés.`, 'warn');
     return false;
   } finally {
     clearTimeout(timer); state.ratesBusy = false; $('refreshRates').disabled = false; refreshAll();
@@ -135,14 +143,19 @@ function updateRateStrip() {
 function updateClient() {
   const amount = parseInput('clientAmount'), t = calcClient(amount, state.currency, state.transferType);
   $$('[data-transfer-type]').forEach(b => b.classList.toggle('active', b.dataset.transferType === state.transferType));
+  const fund = fundingMode();
+  $$('[data-funding-mode]').forEach(b => b.classList.toggle('active', b.dataset.fundingMode === fund));
+  if ($('fundingModeHint')) $('fundingModeHint').textContent = fund === 'sepa'
+    ? `${fmtNumber(TARIFS.fundingSepaFixedEUR, 2)} €`
+    : `${fmtNumber(TARIFS.fundingCardPercent, 2)} % + ${fmtNumber(TARIFS.fundingCardFixedEUR, 2)} €`;
   $('commissionChip').textContent = 'Frais inclus';
   $('clientTotal').textContent = t ? fmtNumber(t.total, 0) : '—';
   // Le taux est dans le bandeau du haut : la carte sépare les frais divers et la commission HELPEO (moteur).
   $('clientOtherMeta').textContent = t ? fmtMGA(t.otherFeesMGA, 0) : '—';
   $('clientCommissionMeta').textContent = t ? `${fmtNumber(t.percent, 2)} % · ${fmtMGA(t.commissionMGA, 0)}` : '—';
-  const budget = parseInput('budgetAmount'), rate = clientRateFor(state.currency);
-  $('budgetBank').textContent = fmtCurrency(P.maxFromBudget(budget, rate, 'bank', TARIFS), state.currency, 0);
-  $('budgetCash').textContent = fmtCurrency(P.maxFromBudget(budget, rate, 'cash', TARIFS), state.currency, 0);
+  const budget = parseInput('budgetAmount'), rate = clientRateFor(state.currency), cfg = pricingCfg(state.currency);
+  $('budgetBank').textContent = fmtCurrency(P.maxFromBudget(budget, rate, 'bank', cfg), state.currency, 0);
+  $('budgetCash').textContent = fmtCurrency(P.maxFromBudget(budget, rate, 'cash', cfg), state.currency, 0);
   const pending = state.quotes.find(q => q.id === state.pendingQuoteId);
   if (state.pendingQuoteId && !pending) state.pendingQuoteId = null;
   $('openQuoteLabel').textContent = pending ? `Mettre à jour le devis ${pending.number}` : state.nextPrefill?.name ? `Créer un devis pour ${state.nextPrefill.name}` : 'Créer un devis';
@@ -542,6 +555,7 @@ async function quoteToOperation() {
 // ---------- Événements ----------
 $$('.rate-option').forEach(b => b.addEventListener('click', () => { state.currency = b.dataset.currency; refreshAll(); }));
 $$('[data-transfer-type]').forEach(b => b.addEventListener('click', () => { state.transferType = b.dataset.transferType; refreshAll(); }));
+$$('[data-funding-mode]').forEach(b => b.addEventListener('click', () => { state.fundingMode = b.dataset.fundingMode; try { localStorage.setItem('epayFundingMode', state.fundingMode); } catch {} refreshAll(); }));
 $$('[data-flow]').forEach(b => b.addEventListener('click', () => { state.flow = b.dataset.flow; try { localStorage.setItem('epayCalcFlow', state.flow); } catch {} refreshAll(); }));
 $$('[data-debit-mode]').forEach(b => b.addEventListener('click', () => { state.debitMode = b.dataset.debitMode; try { localStorage.setItem('epayInternalDebitMode', state.debitMode); } catch {} updateInternal(); }));
 document.addEventListener('click', e => { const v = e.target.closest?.('[data-view]'); if (v) setView(v.dataset.view); });

@@ -7,7 +7,11 @@
   const DEFAULTS = Object.freeze({
     // Commission selon le montant envoyé (en devise) : 4,99 % sous 351, 3,99 % sous 501, 2,99 % au-delà.
     tiers: [{ below: 351, percent: 4.99 }, { below: 501, percent: 3.99 }, { below: null, percent: 2.99 }],
-    bankCurrencyFeePercent: 4.45,
+    // Recharge TransferGo (mesuré le 15/12/2026, EUR → SEPA) : carte européenne par défaut.
+    fundingMode: 'card',
+    fundingCardPercent: 2,
+    fundingCardFixedEUR: 0.99,
+    fundingSepaFixedEUR: 0.85,
     cardFeePercent: 3,
     fixedVisaFeeMGA: 4500,
     // Espèces / Mobile Money : frais de retrait mobile money au Cash Point, grille MVola du 17/02/2025
@@ -70,13 +74,30 @@
   function clientRate(base, cfg) { return base > 0 ? base * (1 + config(cfg).clientVisaFeePercent / 100) : NaN; }
   function ownerRate(base, cfg) { return base > 0 ? base * (1 + config(cfg).ownerVisaFeePercent / 100) : NaN; }
 
+  const fundingModeOf = cfg => (config(cfg).fundingMode === 'sepa' ? 'sepa' : 'card');
+  // Frais TransferGo libellés en euro : inchangés en EUR, convertis en USD au taux VISA de base.
+  function eurInCurrency(eur, cfg) {
+    const c = config(cfg), amount = num(eur);
+    if (c.currency !== 'USD') return amount;
+    const eurRate = num(c.baseEUR) || FALLBACK_BASE.EUR, usdRate = num(c.baseUSD) || FALLBACK_BASE.USD;
+    return usdRate > 0 ? amount * eurRate / usdRate : amount;
+  }
+  // Carte / Apple Pay / Google Pay : 2 % du montant rechargé (envoi + commission) + 0,99 €.
+  // Virement SEPA : 0,85 € fixe par opération.
+  function fundingFee(fundedAmount, cfg, currency) {
+    const c = config(currency ? { ...cfg, currency } : cfg);
+    if (fundingModeOf(c) === 'sepa') return eurInCurrency(c.fundingSepaFixedEUR, c);
+    return num(fundedAmount) * num(c.fundingCardPercent) / 100 + eurInCurrency(c.fundingCardFixedEUR, c);
+  }
+
   // Total à payer par le client (MGA) pour envoyer `amount` en devise au taux client `rate`.
   function client(amount, rate, mode, cfg) {
     const c = config(cfg);
     if (!(amount > 0) || !(rate > 0)) return null;
     const percent = commissionPercent(amount, c);
     const commission = amount * percent / 100;
-    const bankCurrencyFee = (amount + commission) * c.bankCurrencyFeePercent / 100;
+    const fundingMode = fundingModeOf(c);
+    const bankCurrencyFee = fundingFee(amount + commission, c);
     const foreignSubtotal = amount + commission + bankCurrencyFee;
     const mgaSubtotal = foreignSubtotal * rate;
     const visaFee = mgaSubtotal * c.cardFeePercent / 100 + c.fixedVisaFeeMGA;
@@ -87,10 +108,10 @@
     const total = mode === 'cash' ? cashTotal : bankTotal;
     const convertedMGA = amount * rate, serviceFeesMGA = Math.max(0, total - convertedMGA);
     // Frais de service séparés : la commission du palier convertie au taux client (à l'ariary près),
-    // et les frais divers, le reste (frais bancaires, frais de carte, retrait mobile money, arrondis). Somme = frais de service.
+    // et les frais divers, le reste (recharge TransferGo, frais de carte, retrait mobile money, arrondis). Somme = frais de service.
     const commissionMGA = Math.min(Math.round(commission * rate), Math.floor(serviceFeesMGA));
     return {
-      rate, percent, commission, bankCurrencyFee, foreignSubtotal, mgaSubtotal, visaFee, bankTotal, cashFee, cashTotal, total,
+      rate, percent, commission, fundingMode, bankCurrencyFee, foreignSubtotal, mgaSubtotal, visaFee, bankTotal, cashFee, cashTotal, total,
       convertedMGA, serviceFeesMGA, commissionMGA, otherFeesMGA: serviceFeesMGA - commissionMGA,
       includedFeesCurrency: Math.max(0, (total - convertedMGA) / rate)
     };
@@ -157,7 +178,7 @@
     return Math.floor(low);
   }
 
-  const api = { DEFAULTS, CURRENCIES, FALLBACK_BASE, FALLBACK_RECEIVE, commissionPercent, clientRate, ownerRate, withdrawalFee, client, owner, maxFromBudget, receiveVisaRate, receive, receiveForPayout };
+  const api = { DEFAULTS, CURRENCIES, FALLBACK_BASE, FALLBACK_RECEIVE, commissionPercent, clientRate, ownerRate, withdrawalFee, eurInCurrency, fundingFee, client, owner, maxFromBudget, receiveVisaRate, receive, receiveForPayout };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.EpayPricing = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
