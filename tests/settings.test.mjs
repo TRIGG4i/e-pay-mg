@@ -35,23 +35,35 @@ test('migration : ancien 4,45 % et réception 4 % → 3 % + 0,99 € et 3,75 %',
   assert.equal(next.pricing.cardFeePercent, 3);
   assert.equal(next.receive.receiveVisaFeePercent, 3.75);
   assert.equal(next.company.name, 'HELPEO');
-  assert.equal(S.needsRewrite(stored, next), true);
+  assert.equal(S.needsRewrite(stored, next, defaults), true);
 });
 
-test('migration : helpeo12 à 2 % + 0,99 € ou SEPA → 3 % + 0,99 €, sans horodatage nouveau', () => {
+test('migration : helpeo12 à 2 % + 0,99 € ou SEPA → 3 % + 0,99 € en mémoire seulement', () => {
   const defaults = S.makeDefaults(D, OFFICE, DOCS);
   const stored = {
     updatedAt: '2026-12-18T12:00:00.000Z',
-    pricing: { fundingMode: 'sepa', fundingCardPercent: 2, fundingCardFixedEUR: 0.99, fundingSepaFixedEUR: 0.85 }
+    pricing: { fundingMode: 'card', fundingCardPercent: 2, fundingCardFixedEUR: 0.99, fundingSepaFixedEUR: 0.85 }
   };
   const next = S.merged(stored, defaults);
-  const written = S.migratedRecord(stored, next);
   assert.equal(next.pricing.fundingCardPercent, 3);
   assert.equal(next.pricing.fundingCardFixedEUR, 0.99);
   assert.equal(next.pricing.fundingMode, undefined);
   assert.equal(next.pricing.fundingSepaFixedEUR, undefined);
-  assert.equal(written.updatedAt, stored.updatedAt);
-  assert.equal(S.needsRewrite(stored, next), true);
+  assert.equal(stored.updatedAt, '2026-12-18T12:00:00.000Z');
+  assert.equal(stored.pricing.fundingCardPercent, 2);
+  assert.equal(stored.pricing.fundingMode, 'card');
+  assert.equal(S.needsRewrite(stored, next, defaults), false);
+});
+
+test('migration : un 2 % enregistré après helpeo13 reste 2 % au rechargement', () => {
+  const defaults = S.makeDefaults(D, OFFICE, DOCS);
+  const stored = S.makeDefaults(D, OFFICE, DOCS);
+  stored.updatedAt = '2026-12-19T08:00:00.000Z';
+  stored.pricing.fundingCardPercent = 2;
+  const next = S.merged(stored, defaults);
+  assert.equal(next.pricing.fundingCardPercent, 2);
+  assert.equal(next.pricing.fundingCardFixedEUR, 0.99);
+  assert.equal(S.needsRewrite(stored, next, defaults), false);
 });
 
 test('migration : un pourcentage de frais bancaires déjà personnalisé est conservé', () => {
@@ -62,6 +74,7 @@ test('migration : un pourcentage de frais bancaires déjà personnalisé est con
   assert.equal(next.pricing.fundingCardFixedEUR, 1.1);
   assert.equal(next.pricing.fundingMode, undefined);
   assert.equal(next.pricing.fundingSepaFixedEUR, undefined);
+  assert.equal(S.needsRewrite(stored, next, defaults), false);
 });
 
 test('migration : une réception déjà à 3,75 % n’est pas réécrite pour ce champ', () => {
@@ -92,5 +105,6 @@ test('migration : des réglages distants plus récents gardent leurs champs mét
   assert.equal(next.company.name, 'HELPEO Bureau');
   assert.equal(next.pricing.fundingCardPercent, 3);
   assert.equal(next.pricing.fundingMode, undefined);
-  assert.equal(S.migratedRecord(remote, next).updatedAt, remote.updatedAt);
+  assert.equal(remote.updatedAt, '2026-12-18T18:00:00.000Z');
+  assert.equal(S.needsRewrite(remote, next, defaults), false);
 });

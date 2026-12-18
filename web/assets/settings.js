@@ -130,8 +130,8 @@
     window.EpaySync?.changed('settings');
     return true;
   }
-  // Migration d'anciennes valeurs : écriture locale seulement, horodatage conservé, pas d'envoi
-  // prioritaire vers les autres appareils. Une vraie sauvegarde utilisateur continue d'utiliser store().
+  // Migration d'anciennes valeurs hors helpeo12 : écriture locale seulement, horodatage conservé.
+  // helpeo12 reste en mémoire jusqu'à un enregistrement explicite, pour ne pas osciller avec un autre appareil.
   function persistMigration() {
     const stored = readStored();
     if (!stored || !Core.needsRewrite(stored, current, DEFAULTS)) return false;
