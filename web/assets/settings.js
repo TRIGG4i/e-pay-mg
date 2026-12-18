@@ -8,7 +8,6 @@
   const KEY = 'epaySettingsV1', S = window.EpaySync, D = EpayPricing.DEFAULTS;
   const clone = o => JSON.parse(JSON.stringify(o));
   const DEBIT_MODES = { foreign: 'Carte étrangère (recharge)', direct: 'Débit direct' };
-  const FUNDING_MODES = { card: 'Carte / Apple Pay / Google Pay', sepa: 'Virement SEPA' };
   const Core = window.EpaySettingsCore;
   // Valeurs d'origine : celles du code, tant que rien n'a été modifié.
   const DEFAULTS = Core.makeDefaults(D, OFFICE, DOCS);
@@ -24,10 +23,8 @@
     { id: 'pricing', title: 'Tarifs client', sub: 'Commission et frais inclus dans le total client', fields: [
       ['t1max', 'Tranche 1 : montant inférieur à (devise)', 'num'], ['t1', 'Commission tranche 1 (%)', 'num'], ['t2max', 'Tranche 2 : montant inférieur à', 'num'],
       ['t2', 'Commission tranche 2 (%)', 'num'], ['t3', 'Commission au-delà (%)', 'num'], ['clientVisaFeePercent', 'Marge sur le taux VISA (%)', 'num'],
-      ['fundingMode', 'Recharge TransferGo par défaut', FUNDING_MODES, 'Carte européenne par défaut. Le calcul peut changer de mode pour une opération.', 'wide'],
-      ['fundingCardPercent', 'Carte / Apple Pay / Google Pay (%)', 'num', '2 % du montant rechargé (envoi + commission), plus le frais fixe.'],
-      ['fundingCardFixedEUR', 'Carte / Apple Pay / Google Pay : frais fixe (€)', 'num', '0,99 € par opération, converti en dollar si le calcul est en USD.'],
-      ['fundingSepaFixedEUR', 'Virement SEPA : frais fixe (€)', 'num', '0,85 € par opération.'],
+      ['fundingCardPercent', 'Frais bancaires (%)', 'num', '3 % du montant (envoi + commission), plus le frais fixe.'],
+      ['fundingCardFixedEUR', 'Frais bancaires fixes (€)', 'num', '0,99 € par opération, converti en dollar si le calcul est en USD.'],
       ['cardFeePercent', 'Frais de carte (%)', 'num'], ['fixedVisaFeeMGA', 'Frais fixe VISA (MGA)', 'num'],
       ['cashWithdrawalMaxMGA', 'Espèces / Mobile : plafond d’un retrait (MGA)', 'num', 'Frais de retrait mobile money (grille MVola, la même chez Orange Money et Airtel Money) : le total se retire en retraits de ce montant au plus. 5000000 par défaut.'],
       ['cashFreeFromMGA', 'Espèces / Mobile : sans frais de retrait dès (MGA)', 'num', 'À partir de ce total, même total qu’en Banque ; juste en dessous, les frais de retrait sont plafonnés pour que le total ne dépasse pas ce seuil. 10000000 par défaut, 0 = toujours des frais de retrait.'],
@@ -50,7 +47,7 @@
 
   const readStored = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || 'null'); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } };
   // Seules les clés connues sont reprises, au bon type ; une clé absente ou une ancienne valeur d'origine
-  // (réception 4 %, recharge Wise 4,45 %, E-Pay MG) garde la valeur actuelle.
+  // (réception 4 %, ancien 4,45 %, ancien 2 %, E-Pay MG) garde la valeur actuelle.
   const merged = stored => Core.merged(stored, DEFAULTS);
   function validate(s) {
     const d = s.docs, t = s.pricing, c = s.costs, r = s.rates, v = s.receive;
@@ -60,8 +57,7 @@
     if (!(Number.isInteger(d.quoteValidityDays) && d.quoteValidityDays >= 0 && d.quoteValidityDays <= 30)) return 'Validité du devis : de 0 à 30 jours.';
     if (!(t.t1max > 0 && t.t2max > t.t1max)) return 'Tarifs : la tranche 2 doit commencer au-dessus de la tranche 1.';
     for (const k of ['t1', 't2', 't3', 'clientVisaFeePercent', 'fundingCardPercent', 'cardFeePercent']) if (!(t[k] >= 0 && t[k] <= 50)) return 'Les pourcentages des tarifs vont de 0 à 50 %.';
-    if (!FUNDING_MODES[t.fundingMode]) return 'Mode de recharge TransferGo inconnu.';
-    if (!(t.fundingCardFixedEUR >= 0 && t.fundingSepaFixedEUR >= 0)) return 'Frais TransferGo : montants en euro positifs.';
+    if (!(t.fundingCardFixedEUR >= 0)) return 'Frais bancaires fixes : montant en euro positif.';
     if (!(t.fixedVisaFeeMGA >= 0 && t.roundTo >= 0)) return 'Frais fixe et arrondi : nombres positifs.';
     if (!(t.cashWithdrawalMaxMGA >= 1000 && t.cashWithdrawalMaxMGA <= 5000000)) return 'Plafond d’un retrait : de 1 000 à 5 000 000 MGA (le haut de la grille de retrait).';
     if (!(t.cashFreeFromMGA >= 0)) return 'Seuil sans frais de retrait : 0 ou un montant positif.';
@@ -82,8 +78,8 @@
     DOCS.quoteNote = d.quoteNote || DEFAULTS.docs.quoteNote;
     TARIFS = {
       ...D, tiers: [{ below: t.t1max, percent: t.t1 }, { below: t.t2max, percent: t.t2 }, { below: null, percent: t.t3 }],
-      clientVisaFeePercent: t.clientVisaFeePercent, fundingMode: t.fundingMode === 'sepa' ? 'sepa' : 'card',
-      fundingCardPercent: t.fundingCardPercent, fundingCardFixedEUR: t.fundingCardFixedEUR, fundingSepaFixedEUR: t.fundingSepaFixedEUR, cardFeePercent: t.cardFeePercent,
+      clientVisaFeePercent: t.clientVisaFeePercent,
+      fundingCardPercent: t.fundingCardPercent, fundingCardFixedEUR: t.fundingCardFixedEUR, cardFeePercent: t.cardFeePercent,
       fixedVisaFeeMGA: t.fixedVisaFeeMGA, cashWithdrawalMaxMGA: t.cashWithdrawalMaxMGA, cashFreeFromMGA: t.cashFreeFromMGA, roundTo: t.roundTo,
       ownerVisaFeePercent: k.ownerVisaFeePercent, rechargeFeePercent: k.rechargeFeePercent, ownerFixedFeeMGA: k.ownerFixedFeeMGA, ownerCardLimitMGA: k.ownerCardLimitMGA,
       receiveVisaFeePercent: s.receive.receiveVisaFeePercent, receiveRoundTo: s.receive.receiveRoundTo
@@ -134,8 +130,8 @@
     window.EpaySync?.changed('settings');
     return true;
   }
-  // Migration d'anciennes valeurs : écriture locale seulement, horodatage conservé, pas d'envoi
-  // prioritaire vers les autres appareils. Une vraie sauvegarde utilisateur continue d'utiliser store().
+  // Migration d'anciennes valeurs hors helpeo12 : écriture locale seulement, horodatage conservé.
+  // helpeo12 reste en mémoire jusqu'à un enregistrement explicite, pour ne pas osciller avec un autre appareil.
   function persistMigration() {
     const stored = readStored();
     if (!stored || !Core.needsRewrite(stored, current, DEFAULTS)) return false;

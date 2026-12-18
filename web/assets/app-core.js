@@ -57,12 +57,9 @@ function loadRates() {
 const savedRates = loadRates();
 const savedMode = (() => { try { return localStorage.getItem('epayInternalDebitMode'); } catch { return null; } })();
 const savedFlow = (() => { try { return localStorage.getItem('epayCalcFlow'); } catch { return null; } })();
-const savedFunding = (() => { try { return localStorage.getItem('epayFundingMode'); } catch { return null; } })();
-
 const state = {
   currency: 'EUR', transferType: 'bank', view: 'client', flow: savedFlow === 'in' ? 'in' : 'out',
   debitMode: savedMode === 'direct' || savedMode === 'foreign' ? savedMode : null,
-  fundingMode: savedFunding === 'sepa' || savedFunding === 'card' ? savedFunding : null, fundingEditBackup: undefined,
   base: savedRates.base, receive: savedRates.receive, ratesAt: savedRates.at, ratesSource: savedRates.source, ratesBusy: false,
   quotes: readStore('epayQuotesV2', []).filter(q => q && q.id).map(normalizeQuote),
   editingQuoteId: null, editingQuoteBase: null, draftNumber: null, draftId: null, pendingQuoteId: null, prefill: null, nextPrefill: null,
@@ -73,10 +70,8 @@ const baseRate = cur => (MANUAL_BASE[cur] > 0 ? MANUAL_BASE[cur] : Number(state.
 const clientRateFor = cur => P.clientRate(baseRate(cur), TARIFS);
 const ownerRateFor = cur => P.ownerRate(baseRate(cur), TARIFS);
 const debitMode = () => state.debitMode || DEFAULT_DEBIT_MODE;
-const fundingMode = () => (state.fundingMode === 'sepa' || state.fundingMode === 'card' ? state.fundingMode : (TARIFS.fundingMode === 'sepa' ? 'sepa' : 'card'));
-const fundingOf = value => P.normalizeFundingMode(value && typeof value === 'object' ? value.fundingMode : value);
-const pricingCfg = (cur, mode) => ({ ...TARIFS, currency: cur, baseEUR: baseRate('EUR'), baseUSD: baseRate('USD'), fundingMode: mode === 'sepa' || mode === 'card' ? mode : fundingMode() });
-const calcClient = (amount, cur, type, mode) => P.client(amount, clientRateFor(cur), type, pricingCfg(cur, mode));
+const pricingCfg = cur => ({ ...TARIFS, currency: cur, baseEUR: baseRate('EUR'), baseUSD: baseRate('USD') });
+const calcClient = (amount, cur, type) => P.client(amount, clientRateFor(cur), type, pricingCfg(cur));
 const calcOwner = (amount, cur, mode) => P.owner(amount, ownerRateFor(cur), mode || debitMode(), TARIFS);
 const receiveBase = cur => (MANUAL_RECEIVE[cur] > 0 ? MANUAL_RECEIVE[cur] : Number(state.receive[cur]) || P.FALLBACK_RECEIVE[cur]);
 const calcReceive = (amount, cur) => P.receive(amount, receiveBase(cur), TARIFS);
@@ -144,11 +139,7 @@ function updateRateStrip() {
 function updateClient() {
   const amount = parseInput('clientAmount'), t = calcClient(amount, state.currency, state.transferType);
   $$('[data-transfer-type]').forEach(b => b.classList.toggle('active', b.dataset.transferType === state.transferType));
-  const fund = fundingMode();
-  $$('[data-funding-mode]').forEach(b => b.classList.toggle('active', b.dataset.fundingMode === fund));
-  if ($('fundingModeHint')) $('fundingModeHint').textContent = fund === 'sepa'
-    ? `${fmtNumber(TARIFS.fundingSepaFixedEUR, 2)} €`
-    : `${fmtNumber(TARIFS.fundingCardPercent, 2)} % + ${fmtNumber(TARIFS.fundingCardFixedEUR, 2)} €`;
+  if ($('fundingFeeHint')) $('fundingFeeHint').textContent = `${fmtNumber(TARIFS.fundingCardPercent, 2)} % + ${fmtNumber(TARIFS.fundingCardFixedEUR, 2)} €`;
   $('commissionChip').textContent = 'Frais inclus';
   $('clientTotal').textContent = t ? fmtNumber(t.total, 0) : '—';
   // Le taux est dans le bandeau du haut : la carte sépare les frais divers et la commission HELPEO (moteur).
@@ -158,7 +149,7 @@ function updateClient() {
   $('budgetBank').textContent = fmtCurrency(P.maxFromBudget(budget, rate, 'bank', cfg), state.currency, 0);
   $('budgetCash').textContent = fmtCurrency(P.maxFromBudget(budget, rate, 'cash', cfg), state.currency, 0);
   const pending = state.quotes.find(q => q.id === state.pendingQuoteId);
-  if (state.pendingQuoteId && !pending) window.EpayQuoteFunding?.cancelQuoteEdit(state, localStorage);
+  if (state.pendingQuoteId && !pending) state.pendingQuoteId = null;
   $('openQuoteLabel').textContent = pending ? `Mettre à jour le devis ${pending.number}` : state.nextPrefill?.name ? `Créer un devis pour ${state.nextPrefill.name}` : 'Créer un devis';
   $('openQuote').parentElement.classList.toggle('stack', Boolean(pending || state.nextPrefill?.name)); // libellé long : l'un sous l'autre
   $('cancelQuoteEdit').hidden = !pending && !state.nextPrefill;
@@ -264,9 +255,7 @@ function normalizeQuote(q) {
   return {
     ...q, amount, rate, totalMGA, createdAt,
     currency: q.currency === 'USD' ? 'USD' : 'EUR', transferType: q.transferType === 'cash' ? 'cash' : 'bank',
-    // Ne pas injecter fundingMode sur un ancien devis : persistQuotes réécrirait toute la liste
-    // et la synchro pourrait écraser une copie plus récente d'un autre appareil.
-    ...(q.fundingMode === 'sepa' || q.fundingMode === 'card' ? { fundingMode: q.fundingMode } : {}),
+    // Un ancien fundingMode reste sur le devis s'il y était déjà, sans être réécrit ni utilisé au calcul.
     validUntil: q.validUntil || createdAt, convertedMGA,
     serviceFeesMGA: has(q.serviceFeesMGA) ? Number(q.serviceFeesMGA) : Math.max(0, totalMGA - convertedMGA),
     baseRate: Number(q.baseRate) || (rate > 0 ? rate / (1 + TARIFS.clientVisaFeePercent / 100) : 0),
@@ -291,13 +280,12 @@ async function allocateDocNumber(kind = 'quote') {
   return nextDocNumber(kind, { consume: true });
 }
 // Montants d'un devis calculés aux taux et tarifs actuels.
-function quoteFigures(amount, currency, transferType, mode) {
-  const funding = fundingOf(mode == null ? fundingMode() : mode);
-  const t = calcClient(amount, currency, transferType, funding);
+function quoteFigures(amount, currency, transferType) {
+  const t = calcClient(amount, currency, transferType);
   if (!t) return null;
   const today = isoDate();
   return {
-    amount, currency, transferType, fundingMode: funding, rate: t.rate, baseRate: baseRate(currency), manualRate: MANUAL_BASE[currency] > 0,
+    amount, currency, transferType, rate: t.rate, baseRate: baseRate(currency), manualRate: MANUAL_BASE[currency] > 0,
     totalMGA: t.total, convertedMGA: t.convertedMGA, serviceFeesMGA: t.serviceFeesMGA, commissionMGA: t.commissionMGA, otherFeesMGA: t.otherFeesMGA,
     includedFeesCurrency: t.includedFeesCurrency, commissionPercent: t.percent, bankTotal: t.bankTotal, cashTotal: t.cashTotal, ratedAt: today, validUntil: addDays(today, DOCS.quoteValidityDays)
   };
@@ -320,7 +308,7 @@ function quoteFields() {
 function draftFigures() {
   const cur = state.currency, empty = { amount: 0, currency: cur, totalMGA: 0, convertedMGA: 0, serviceFeesMGA: 0, ratedAt: isoDate() };
   if (state.sheetDoc === 'receipt' && state.sheetFlow === 'in') return receiveFigures(parseInput('receiveAmount'), cur) || { ...empty, flow: 'in', rate: P.receiveVisaRate(receiveBase(cur), TARIFS) };
-  return quoteFigures(parseInput('clientAmount'), cur, state.transferType, fundingMode()) || { ...empty, transferType: state.transferType, fundingMode: fundingMode(), rate: clientRateFor(cur) };
+  return quoteFigures(parseInput('clientAmount'), cur, state.transferType) || { ...empty, transferType: state.transferType, rate: clientRateFor(cur) };
 }
 function currentDraft() {
   const b = state.editingQuoteBase;
@@ -450,14 +438,14 @@ async function saveQuoteNow() {
 function deleteQuote(id) {
   const i = state.quotes.findIndex(q => q.id === id); if (i < 0) return;
   const [removed] = state.quotes.splice(i, 1); persistQuotes(); renderQuotes();
-  if (state.pendingQuoteId === id) { window.EpayQuoteFunding?.cancelQuoteEdit(state, localStorage); updateClient(); }
+  if (state.pendingQuoteId === id) { state.pendingQuoteId = null; updateClient(); }
   showToast(`${docWord(removed)} ${removed.number} supprimé.`, 'info', { label: 'Annuler', run: () => { state.quotes.splice(Math.min(i, state.quotes.length), 0, removed); persistQuotes(); renderQuotes(); } });
 }
 const changeText = (a, b) => (a.totalMGA === b.totalMGA ? `total inchangé (${fmtMGA(b.totalMGA, 0)})` : `total ${fmtMGA(a.totalMGA, 0)} → ${fmtMGA(b.totalMGA, 0)}`);
 // « Taux du jour » : même montant, recalculé aux taux et tarifs d'aujourd'hui.
 function refreshQuoteRate() {
   const q = state.quotes.find(x => x.id === state.editingQuoteId); if (!q || isReceipt(q)) return;
-  const figures = quoteFigures(q.amount, q.currency, q.transferType, fundingOf(q)); if (!figures) return;
+  const figures = quoteFigures(q.amount, q.currency, q.transferType); if (!figures) return;
   const updated = { ...q, ...quoteFields(), ...figures, updatedAt: new Date().toISOString() };
   replaceQuote(updated); state.editingQuoteBase = { ...updated }; renderDraftPreview();
   $('quoteSheetSub').textContent = `Taux du jour appliqué : ${changeText(q, updated)}.`;
@@ -466,27 +454,27 @@ function refreshQuoteRate() {
 function editQuoteCalc() {
   const q = state.quotes.find(x => x.id === state.editingQuoteId); if (!q || isReceipt(q)) return;
   state.nextPrefill = null; state.currency = q.currency; state.transferType = q.transferType;
-  window.EpayQuoteFunding.beginQuoteEdit(state, q, localStorage);
+  state.pendingQuoteId = q.id;
   $('clientAmount').value = formatInputValue(String(q.amount).replace('.', ','));
   closeQuote(); setView('client'); refreshAll();
-  showToast(`Modifie le montant ou le mode, puis « Mettre à jour le devis ${q.number} ».`, 'info');
+  showToast(`Modifie le montant, puis « Mettre à jour le devis ${q.number} ».`, 'info');
 }
 function applyPendingQuote() {
   const q = state.quotes.find(x => x.id === state.pendingQuoteId);
-  if (!q) { window.EpayQuoteFunding?.cancelQuoteEdit(state, localStorage); openQuote(); return; }
-  const figures = quoteFigures(parseInput('clientAmount'), state.currency, state.transferType, fundingMode());
+  if (!q) { state.pendingQuoteId = null; openQuote(); return; }
+  const figures = quoteFigures(parseInput('clientAmount'), state.currency, state.transferType);
   if (!figures) { showToast('Saisis d’abord un montant valide.', 'warn'); return; }
-  window.EpayQuoteFunding.finishQuoteEdit(state, localStorage);
+  state.pendingQuoteId = null;
   const updated = { ...q, ...figures, updatedAt: new Date().toISOString() };
   replaceQuote(updated); updateClient(); setView('quotes'); openQuote(updated);
   $('quoteSheetSub').textContent = `Devis mis à jour : ${changeText(q, updated)}.`;
 }
 // Depuis une fiche client : le prochain devis créé dans Calcul lui est destiné.
 function startQuoteFor(client) {
-  if (state.pendingQuoteId) window.EpayQuoteFunding?.cancelQuoteEdit(state, localStorage);
+  state.pendingQuoteId = null;
   state.nextPrefill = client ? { id: client.id, name: client.name, phone: client.phone, address: client.address } : null;
   setView('client'); updateClient();
-  showToast('Saisis le montant et le mode, puis « Créer un devis ».', 'info');
+  showToast('Saisis le montant, puis « Créer un devis ».', 'info');
 }
 // Liste : devis et reçus ensemble ; le résumé et « En attente » ne comptent que les devis.
 function renderQuotes() {
@@ -562,7 +550,6 @@ async function quoteToOperation() {
 // ---------- Événements ----------
 $$('.rate-option').forEach(b => b.addEventListener('click', () => { state.currency = b.dataset.currency; refreshAll(); }));
 $$('[data-transfer-type]').forEach(b => b.addEventListener('click', () => { state.transferType = b.dataset.transferType; refreshAll(); }));
-$$('[data-funding-mode]').forEach(b => b.addEventListener('click', () => { window.EpayQuoteFunding.chooseFundingMode(state, b.dataset.fundingMode, localStorage); refreshAll(); }));
 $$('[data-flow]').forEach(b => b.addEventListener('click', () => { state.flow = b.dataset.flow; try { localStorage.setItem('epayCalcFlow', state.flow); } catch {} refreshAll(); }));
 $$('[data-debit-mode]').forEach(b => b.addEventListener('click', () => { state.debitMode = b.dataset.debitMode; try { localStorage.setItem('epayInternalDebitMode', state.debitMode); } catch {} updateInternal(); }));
 document.addEventListener('click', e => { const v = e.target.closest?.('[data-view]'); if (v) setView(v.dataset.view); });
@@ -579,7 +566,7 @@ $('refreshRates').addEventListener('click', () => refreshVisa({ force: true }).t
 $('openQuote').addEventListener('click', () => (state.pendingQuoteId ? applyPendingQuote() : openQuote()));
 $('openReceipt').addEventListener('click', () => openQuote(null, null, 'receipt', 'out'));
 $('openReceiveReceipt').addEventListener('click', () => openQuote(null, null, 'receipt', 'in'));
-$('cancelQuoteEdit').addEventListener('click', () => { const wasPending = Boolean(state.pendingQuoteId); if (wasPending) window.EpayQuoteFunding.cancelQuoteEdit(state, localStorage); else state.pendingQuoteId = null; state.nextPrefill = null; updateClient(); if (wasPending) setView('quotes'); });
+$('cancelQuoteEdit').addEventListener('click', () => { const wasPending = Boolean(state.pendingQuoteId); state.pendingQuoteId = null; state.nextPrefill = null; updateClient(); if (wasPending) setView('quotes'); });
 $('newQuoteTop').addEventListener('click', () => openQuote());
 $('closeQuote').addEventListener('click', () => closeQuote());
 $('quoteSheet').addEventListener('click', e => { if (e.target === $('quoteSheet')) closeQuote(); });
