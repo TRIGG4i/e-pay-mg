@@ -264,7 +264,9 @@ function normalizeQuote(q) {
   return {
     ...q, amount, rate, totalMGA, createdAt,
     currency: q.currency === 'USD' ? 'USD' : 'EUR', transferType: q.transferType === 'cash' ? 'cash' : 'bank',
-    fundingMode: fundingOf(q),
+    // Ne pas injecter fundingMode sur un ancien devis : persistQuotes réécrirait toute la liste
+    // et la synchro pourrait écraser une copie plus récente d'un autre appareil.
+    ...(q.fundingMode === 'sepa' || q.fundingMode === 'card' ? { fundingMode: q.fundingMode } : {}),
     validUntil: q.validUntil || createdAt, convertedMGA,
     serviceFeesMGA: has(q.serviceFeesMGA) ? Number(q.serviceFeesMGA) : Math.max(0, totalMGA - convertedMGA),
     baseRate: Number(q.baseRate) || (rate > 0 ? rate / (1 + TARIFS.clientVisaFeePercent / 100) : 0),

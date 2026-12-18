@@ -139,10 +139,7 @@
   function persistMigration() {
     const stored = readStored();
     if (!stored || !Core.needsRewrite(stored, current, DEFAULTS)) return false;
-    const dirty = Boolean(window.EpaySync?.dirty?.('settings'));
     try { localStorage.setItem(KEY, JSON.stringify(Core.migratedRecord(stored, current))); } catch { setStatus('Mémoire du navigateur pleine : réglages non enregistrés.', true); return false; }
-    if (window.EpaySync?.enabled() && !dirty) window.EpaySync.settle('settings');
-    else if (dirty) window.EpaySync?.changed('settings');
     return true;
   }
   function save() {

@@ -44,7 +44,9 @@
       seen.add(r.id);
       const k = `${coll}/${r.id}`, h = hash(r), d = st.dirty[k];
       if (sh[r.id] && !sh[r.id].deleted && sh[r.id].h === h) { delete st.dirty[k]; continue; }
-      if (!d || d.h !== h) st.dirty[k] = { h, at: sh[r.id] ? now : (stamp(r) || now) };
+      // Réglages : l'horodatage enregistré fait foi, pour qu'une migration locale
+      // (updatedAt inchangé) ne passe pas pour une modification plus récente qu'un autre appareil.
+      if (!d || d.h !== h) st.dirty[k] = { h, at: coll === 'settings' ? (stamp(r) || now) : (sh[r.id] ? now : (stamp(r) || now)) };
     }
     for (const [id, s] of Object.entries(sh)) {
       const k = `${coll}/${id}`;
@@ -208,18 +210,6 @@
     if (session) schedule();
     setStatus({});
   }
-  const dirty = coll => Object.keys(st.dirty).some(k => !coll || k.startsWith(`${coll}/`));
-  // Migration locale : le contenu a changé, mais ce n'est pas une modification utilisateur à pousser
-  // par-dessus un autre appareil. L'empreinte locale devient la référence, sans marquer dirty.
-  function settle(coll) {
-    if (!COLLS[coll]) return;
-    const sh = st.shadow[coll] ||= {};
-    for (const r of read(coll)) {
-      sh[r.id] = { rev: sh[r.id]?.rev || 0, h: hash(r), deleted: false };
-      delete st.dirty[`${coll}/${r.id}`];
-    }
-    saveState();
-  }
   function start() {
     if (started) return; started = true;
     scanAll(); saveState();
@@ -230,7 +220,7 @@
   }
 
   window.EpaySync = {
-    enabled: () => Boolean(session), changed, dirty, settle, syncNow, start, login, activate, logout, changePassword, sessions, revoke, number, serverStatus,
+    enabled: () => Boolean(session), changed, syncNow, start, login, activate, logout, changePassword, sessions, revoke, number, serverStatus,
     onApply: (coll, fn) => { (hooks[coll] ||= []).push(fn); }, onStatus: fn => { listeners.add(fn); fn(publicStatus()); }, status: publicStatus
   };
 })();

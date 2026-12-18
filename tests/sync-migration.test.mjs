@@ -21,62 +21,80 @@ async function loadSync(seed) {
   return globalThis.EpaySync;
 }
 
-const legacy = { updatedAt: '2026-12-10T08:00:00.000Z', company: { name: 'HELPEO' }, pricing: { bankCurrencyFeePercent: 4.45 } };
 const migrated = { updatedAt: '2026-12-10T08:00:00.000Z', company: { name: 'HELPEO' }, pricing: { fundingMode: 'card', fundingCardPercent: 2 } };
 const remoteNewer = { id: 'main', updatedAt: '2026-12-18T18:00:00.000Z', company: { name: 'HELPEO Bureau' }, pricing: { fundingMode: 'sepa' } };
+const unsyncedEdit = { updatedAt: '2026-12-17T09:00:00.000Z', company: { name: 'HELPEO Local' }, pricing: { fundingMode: 'card' } };
 
-test('migration locale : settle n’envoie pas les réglages migrés comme une modification récente', async () => {
-  const Sync = await loadSync({
-    epaySessionV1: JSON.stringify({ token: 't'.repeat(24), device: 'Android' }),
-    epaySettingsV1: JSON.stringify(legacy),
-    epaySyncV1: JSON.stringify({ lastRev: 4, shadow: { settings: { main: { rev: 4, h: 'old', deleted: false } } }, dirty: {}, lastSync: '2026-12-10T08:00:00.000Z' })
-  });
-  localStorage.setItem('epaySettingsV1', JSON.stringify(migrated));
-  Sync.settle('settings');
-  // Relu après settle : le scan de syncNow ne doit plus voir d'écart.
-  assert.equal(Sync.dirty('settings'), false);
-  const pending = JSON.parse(localStorage.getItem('epaySyncV1'));
-  assert.equal(Object.keys(pending.dirty).length, 0);
-});
+function mockPull(remote, onPush) {
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    onPush?.(body);
+    const pushed = body.changes?.[0];
+    const stale = pushed && pushed.mtime <= remote.updatedAt;
+    return {
+      ok: true, status: 200,
+      json: async () => ({
+        results: pushed ? [{ coll: 'settings', id: 'main', ok: !stale, rev: stale ? 9 : 10, record: stale ? { coll: 'settings', id: 'main', rev: 9, mtime: remote.updatedAt, data: remote } : undefined }] : [],
+        rev: 9,
+        more: false,
+        changes: stale || !pushed ? [{ coll: 'settings', id: 'main', rev: 9, mtime: remote.updatedAt, deleted: false, data: remote }] : [],
+        seqs: {}
+      })
+    };
+  };
+}
 
-test('conflit multi-appareils : des réglages distants plus récents remplacent la migration locale non dirty', async () => {
+test('migration locale : le scan date les réglages avec leur updatedAt, pas avec maintenant', async () => {
   const Sync = await loadSync({
     epaySessionV1: JSON.stringify({ token: 't'.repeat(24), device: 'Android' }),
     epaySettingsV1: JSON.stringify(migrated),
     epaySyncV1: JSON.stringify({ lastRev: 4, shadow: { settings: { main: { rev: 4, h: 'old', deleted: false } } }, dirty: {}, lastSync: '2026-12-10T08:00:00.000Z' })
   });
-  Sync.settle('settings');
+  Sync.changed('settings');
+  const pending = JSON.parse(localStorage.getItem('epaySyncV1'));
+  assert.equal(pending.dirty['settings/main'].at, migrated.updatedAt);
+});
+
+test('conflit multi-appareils : une migration locale plus ancienne ne remplace pas les réglages distants', async () => {
+  const Sync = await loadSync({
+    epaySessionV1: JSON.stringify({ token: 't'.repeat(24), device: 'Android' }),
+    epaySettingsV1: JSON.stringify(migrated),
+    epaySyncV1: JSON.stringify({ lastRev: 4, shadow: { settings: { main: { rev: 4, h: 'old', deleted: false } } }, dirty: {}, lastSync: '2026-12-10T08:00:00.000Z' })
+  });
   let pushed = null;
-  globalThis.fetch = async (url, options) => {
-    const body = JSON.parse(options.body);
-    pushed = body;
-    return {
-      ok: true, status: 200,
-      json: async () => ({
-        results: [],
-        rev: 9,
-        more: false,
-        changes: [{ coll: 'settings', id: 'main', rev: 9, mtime: remoteNewer.updatedAt, deleted: false, data: remoteNewer }],
-        seqs: {}
-      })
-    };
-  };
-  const ok = await Sync.syncNow();
-  assert.equal(ok, true);
-  assert.equal(pushed.changes.length, 0);
+  mockPull(remoteNewer, body => { pushed = body; });
+  assert.equal(await Sync.syncNow(), true);
+  assert.equal(pushed.changes[0].mtime, migrated.updatedAt);
   const stored = JSON.parse(localStorage.getItem('epaySettingsV1'));
   assert.equal(stored.company.name, 'HELPEO Bureau');
   assert.equal(stored.pricing.fundingMode, 'sepa');
-  assert.equal(stored.updatedAt, remoteNewer.updatedAt);
 });
 
-test('sans settle : une migration locale serait marquée dirty avant le pull', async () => {
+test('scan de reprise : une modification locale non dirty n’est pas masquée par la migration', async () => {
   const Sync = await loadSync({
     epaySessionV1: JSON.stringify({ token: 't'.repeat(24), device: 'Android' }),
-    epaySettingsV1: JSON.stringify(legacy),
+    epaySettingsV1: JSON.stringify(unsyncedEdit),
     epaySyncV1: JSON.stringify({ lastRev: 4, shadow: { settings: { main: { rev: 4, h: 'old', deleted: false } } }, dirty: {}, lastSync: '2026-12-10T08:00:00.000Z' })
   });
-  localStorage.setItem('epaySettingsV1', JSON.stringify({ ...migrated, updatedAt: '2026-12-18T21:00:00.000Z' }));
   Sync.changed('settings');
-  assert.equal(Sync.dirty('settings'), true);
+  const pending = JSON.parse(localStorage.getItem('epaySyncV1'));
+  assert.ok(pending.dirty['settings/main']);
+  assert.equal(pending.dirty['settings/main'].at, unsyncedEdit.updatedAt);
+});
+
+test('réglages déjà dirty : la migration conserve l’horodatage de la modification en attente', async () => {
+  const Sync = await loadSync({
+    epaySessionV1: JSON.stringify({ token: 't'.repeat(24), device: 'Android' }),
+    epaySettingsV1: JSON.stringify(unsyncedEdit),
+    epaySyncV1: JSON.stringify({
+      lastRev: 4,
+      shadow: { settings: { main: { rev: 4, h: 'old', deleted: false } } },
+      dirty: { 'settings/main': { h: 'edited', at: unsyncedEdit.updatedAt } },
+      lastSync: '2026-12-10T08:00:00.000Z'
+    })
+  });
+  localStorage.setItem('epaySettingsV1', JSON.stringify({ ...unsyncedEdit, pricing: { fundingMode: 'card', fundingCardPercent: 2 } }));
+  Sync.changed('settings');
+  const pending = JSON.parse(localStorage.getItem('epaySyncV1'));
+  assert.equal(pending.dirty['settings/main'].at, unsyncedEdit.updatedAt);
 });

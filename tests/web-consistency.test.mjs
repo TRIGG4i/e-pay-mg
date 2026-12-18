@@ -77,7 +77,8 @@ test('carte réception : taux appliqué et commission HELPEO, sans frais divers'
 
 test('devis et opérations : le mode TransferGo est enregistré et réutilisé au recalcul', () => {
   const core = read('assets/app-core.js'), ops = read('assets/operations.js');
-  assert.match(core, /fundingMode: fundingOf\(q\)/);
+  assert.match(core, /q\.fundingMode === 'sepa' \|\| q\.fundingMode === 'card'/);
+  assert.doesNotMatch(core, /fundingMode: fundingOf\(q\)/);
   assert.match(core, /fundingMode: funding/);
   assert.match(core, /quoteFigures\(q\.amount, q\.currency, q\.transferType, fundingOf\(q\)\)/);
   assert.match(core, /state\.fundingMode = fundingOf\(q\)/);
