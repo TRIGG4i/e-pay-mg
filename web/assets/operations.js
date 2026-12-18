@@ -64,7 +64,7 @@
 
   const fromQuoteFields = q => ({
     quoteId: q.id, quoteRef: q.number, clientId: q.clientId || '', client: q.client || '', phone: q.phone || '', address: q.address || '',
-    currency: q.currency, amount: Number(q.amount) || 0, transferType: q.transferType, fundingMode: q.fundingMode === 'sepa' ? 'sepa' : 'card', rate: Number(q.rate) || 0,
+    currency: q.currency, amount: Number(q.amount) || 0, transferType: q.transferType, rate: Number(q.rate) || 0,
     totalMGA: Number(q.totalMGA) || 0, serviceFeesMGA: Number(q.serviceFeesMGA) || 0, estCostMGA: estimate(q.amount, q.currency)
   });
   // Devis accepté → opération (une seule par devis). Tant que rien n'est payé ni envoyé, elle suit le devis.
@@ -272,8 +272,7 @@
   }
   function openNew(prefill = {}) {
     editing = null;
-    draft = { client: '', phone: '', address: '', clientId: '', currency: state.currency, amount: 0, transferType: 'bank', fundingMode: typeof fundingMode === 'function' ? fundingMode() : 'card', totalMGA: 0, note: '', beneficiary: emptyBenef(), ...prefill };
-    draft.fundingMode = draft.fundingMode === 'sepa' ? 'sepa' : 'card';
+    draft = { client: '', phone: '', address: '', clientId: '', currency: state.currency, amount: 0, transferType: 'bank', totalMGA: 0, note: '', beneficiary: emptyBenef(), ...prefill };
     if (draft.amount && !prefill.totalMGA) recalc(draft);
     renderSheet(); EpayUI.openSheet('operationSheet');
   }
@@ -290,11 +289,9 @@
   }
   // Total, taux et coût recalculés aux taux du jour (montant, devise ou mode modifié).
   function recalc(o) {
-    const mode = o.fundingMode === 'sepa' ? 'sepa' : 'card';
-    o.fundingMode = mode;
-    const t = calcClient(Number(o.amount) || 0, o.currency, o.transferType, mode);
+    const t = calcClient(Number(o.amount) || 0, o.currency, o.transferType);
     if (!t) return false;
-    Object.assign(o, { totalMGA: t.total, rate: t.rate, serviceFeesMGA: t.serviceFeesMGA, fundingMode: mode });
+    Object.assign(o, { totalMGA: t.total, rate: t.rate, serviceFeesMGA: t.serviceFeesMGA });
     return true;
   }
   function linkClient(o) {
@@ -379,7 +376,7 @@
       EpayUI.closeSheet('operationSheet'); setView('quotes'); openQuote(q); return;
     } else if (act === 'client') { window.EpayClients?.open(o.clientId); return; }
     else if (act === 'repeat') {
-      openNew({ clientId: o.clientId, client: o.client, phone: o.phone, address: o.address, currency: o.currency, amount: o.amount, transferType: o.transferType, fundingMode: o.fundingMode === 'sepa' ? 'sepa' : 'card', beneficiary: { ...emptyBenef(), ...o.beneficiary } });
+      openNew({ clientId: o.clientId, client: o.client, phone: o.phone, address: o.address, currency: o.currency, amount: o.amount, transferType: o.transferType, beneficiary: { ...emptyBenef(), ...o.beneficiary } });
       showToast('Nouvelle opération préremplie : vérifie le montant, puis « Créer l’opération ».', 'info'); return;
     } else if (act === 'delete') { removeOp(o); return; }
     else return;

@@ -67,7 +67,6 @@ test('conflit multi-appareils : une migration locale plus ancienne ne remplace p
   assert.equal(pushed.changes[0].mtime, migrated.updatedAt);
   const stored = JSON.parse(localStorage.getItem('epaySettingsV1'));
   assert.equal(stored.company.name, 'HELPEO Bureau');
-  assert.equal(stored.pricing.fundingMode, 'sepa');
 });
 
 test('scan de reprise : une modification locale non dirty n’est pas masquée par la migration', async () => {
@@ -109,7 +108,6 @@ test('conflit : des réglages importés sans horodatage ne remplacent pas une co
   assert.ok(pushed.changes[0].mtime === 0 || pushed.changes[0].mtime === '1970-01-01T00:00:00.000Z');
   const stored = JSON.parse(localStorage.getItem('epaySettingsV1'));
   assert.equal(stored.company.name, 'HELPEO Bureau');
-  assert.equal(stored.pricing.fundingMode, 'sepa');
 });
 
 test('réglages déjà dirty : la migration conserve l’horodatage de la modification en attente', async () => {

@@ -75,31 +75,32 @@ test('carte réception : taux appliqué et commission HELPEO, sans frais divers'
   assert.match(card, /Commission HELPEO/);
 });
 
-test('devis et opérations : le mode TransferGo est enregistré et réutilisé au recalcul', () => {
-  const core = read('assets/app-core.js'), ops = read('assets/operations.js');
-  assert.match(core, /q\.fundingMode === 'sepa' \|\| q\.fundingMode === 'card'/);
-  assert.doesNotMatch(core, /fundingMode: fundingOf\(q\)/);
-  assert.match(core, /fundingMode: funding/);
-  assert.match(core, /quoteFigures\(q\.amount, q\.currency, q\.transferType, fundingOf\(q\)\)/);
-  assert.match(core, /EpayQuoteFunding\.beginQuoteEdit/);
-  assert.doesNotMatch(core, /editQuoteCalc[\s\S]{0,400}localStorage\.setItem\('epayFundingMode'/);
-  assert.match(ops, /fundingMode: q\.fundingMode === 'sepa' \? 'sepa' : 'card'/);
-  assert.match(ops, /calcClient\(Number\(o\.amount\) \|\| 0, o\.currency, o\.transferType, mode\)/);
-  assert.equal(EpayPricing.normalizeFundingMode('sepa'), 'sepa');
-  assert.equal(EpayPricing.normalizeFundingMode(undefined), 'card');
-  assert.equal(EpayPricing.normalizeFundingMode('wise'), 'card');
+test('aucune mention TransferGo, Wise ou Virement SEPA dans l’interface', () => {
+  const files = ['index.html', 'config.js', 'sw.js', 'manifest.webmanifest', ...scripts];
+  for (const f of files) {
+    const text = read(f);
+    assert.doesNotMatch(text, /transfergo/i, f);
+    assert.doesNotMatch(text, /Wise/, f);
+  }
+  const visible = [html, read('assets/settings.js'), read('assets/app-core.js'), read('assets/operations.js')].join('\n');
+  assert.doesNotMatch(visible, /Virement SEPA/);
+  assert.doesNotMatch(html, /fundingSepaFixedEUR/);
+  assert.doesNotMatch(read('assets/settings.js'), /fundingSepaFixedEUR/);
+  assert.match(html, /Frais bancaires/);
+  assert.doesNotMatch(html, /data-funding-mode/);
+  const settings = read('assets/settings.js');
+  assert.match(settings, /Frais bancaires \(%\)/);
+  assert.match(settings, /Frais bancaires fixes \(€\)/);
 });
 
-test('calculateur : choix TransferGo carte ou virement SEPA, sans ancien 4,45 %', () => {
-  assert.match(html, /data-funding-mode="card"/);
-  assert.match(html, /data-funding-mode="sepa"/);
-  assert.match(html, /Carte/);
-  assert.match(html, /Virement SEPA/);
-  assert.doesNotMatch(html, /4,45|4\.45|Wise/);
-  const settings = read('assets/settings.js') + read('assets/settings-core.js');
-  assert.match(settings, /Carte \/ Apple Pay \/ Google Pay/);
-  assert.match(settings, /Virement SEPA/);
-  assert.doesNotMatch(read('assets/pricing.js'), /bankCurrencyFeePercent:\s*4\.45/);
+test('devis et opérations : un ancien fundingMode est ignoré au recalcul', () => {
+  const core = read('assets/app-core.js'), ops = read('assets/operations.js');
+  assert.doesNotMatch(core, /fundingMode: funding/);
+  assert.match(core, /quoteFigures\(q\.amount, q\.currency, q\.transferType\)/);
+  assert.match(ops, /calcClient\(Number\(o\.amount\) \|\| 0, o\.currency, o\.transferType\)/);
+  const legacyQuote = { amount: 200, currency: 'EUR', transferType: 'bank', fundingMode: 'sepa' };
+  const t = EpayPricing.client(legacyQuote.amount, 5053.77, legacyQuote.transferType, { ...EpayPricing.DEFAULTS, fundingMode: legacyQuote.fundingMode });
+  assert.ok(t.total > 0);
 });
 
 test('erreurs visibles : plus de message brut du navigateur ni de code HTTP', () => {
