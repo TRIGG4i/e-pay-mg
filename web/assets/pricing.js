@@ -75,6 +75,7 @@
   function ownerRate(base, cfg) { return base > 0 ? base * (1 + config(cfg).ownerVisaFeePercent / 100) : NaN; }
 
   const fundingModeOf = cfg => (config(cfg).fundingMode === 'sepa' ? 'sepa' : 'card');
+  const normalizeFundingMode = mode => (mode === 'sepa' ? 'sepa' : 'card');
   // Frais TransferGo libellés en euro : inchangés en EUR, convertis en USD au taux VISA de base.
   function eurInCurrency(eur, cfg) {
     const c = config(cfg), amount = num(eur);
@@ -178,7 +179,7 @@
     return Math.floor(low);
   }
 
-  const api = { DEFAULTS, CURRENCIES, FALLBACK_BASE, FALLBACK_RECEIVE, commissionPercent, clientRate, ownerRate, withdrawalFee, eurInCurrency, fundingFee, client, owner, maxFromBudget, receiveVisaRate, receive, receiveForPayout };
+  const api = { DEFAULTS, CURRENCIES, FALLBACK_BASE, FALLBACK_RECEIVE, commissionPercent, clientRate, ownerRate, withdrawalFee, eurInCurrency, fundingFee, normalizeFundingMode, client, owner, maxFromBudget, receiveVisaRate, receive, receiveForPayout };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.EpayPricing = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

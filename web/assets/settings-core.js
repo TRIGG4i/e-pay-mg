@@ -55,6 +55,13 @@
 
   // Réécrit le stockage si une ancienne valeur d'origine (4 %, 4,45 % Wise, E-Pay MG) a été remplacée,
   // ou si les nouveaux champs TransferGo manquent encore.
+  // Réécriture locale d'une migration : on garde l'horodatage déjà synchronisé, pour ne pas
+  // faire passer d'anciens réglages pour une modification plus récente qu'un autre appareil.
+  function migratedRecord(stored, next) {
+    const stamp = stored && typeof stored.updatedAt === 'string' ? stored.updatedAt : '';
+    return stamp ? { ...next, updatedAt: stamp } : { ...next };
+  }
+
   function needsRewrite(stored, next, defaults) {
     if (!stored || typeof stored !== 'object') return false;
     if (stored.pricing && (stored.pricing.bankCurrencyFeePercent !== undefined || stored.pricing.fundingMode == null)) return true;
@@ -63,7 +70,7 @@
     try { return JSON.stringify(knownSnapshot(stored, defaults)) !== JSON.stringify(knownSnapshot(next, defaults)); } catch { return true; }
   }
 
-  const api = { LEGACY, makeDefaults, merged, needsRewrite };
+  const api = { LEGACY, makeDefaults, merged, needsRewrite, migratedRecord };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.EpaySettingsCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

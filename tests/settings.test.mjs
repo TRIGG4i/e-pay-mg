@@ -54,3 +54,26 @@ test('migration : une réception déjà à 3,75 % n’est pas réécrite pour ce
   const next = S.merged(stored, defaults);
   assert.equal(next.receive.receiveVisaFeePercent, 3.75);
 });
+
+test('migration : l’horodatage déjà synchronisé est conservé', () => {
+  const defaults = S.makeDefaults(D, OFFICE, DOCS);
+  const stored = { updatedAt: '2026-12-10T08:00:00.000Z', pricing: { bankCurrencyFeePercent: 4.45 }, company: { name: 'HELPEO' } };
+  const next = S.merged(stored, defaults);
+  const written = S.migratedRecord(stored, next);
+  assert.equal(written.updatedAt, '2026-12-10T08:00:00.000Z');
+  assert.equal(written.pricing.fundingMode, 'card');
+  assert.equal(written.pricing.bankCurrencyFeePercent, undefined);
+});
+
+test('migration : des réglages distants plus récents gardent leurs champs métier', () => {
+  const defaults = S.makeDefaults(D, OFFICE, DOCS);
+  const remote = {
+    updatedAt: '2026-12-18T18:00:00.000Z',
+    company: { name: 'HELPEO Bureau' },
+    pricing: { fundingMode: 'sepa', fundingCardPercent: 2, fundingCardFixedEUR: 0.99, fundingSepaFixedEUR: 0.85, t1: 4.99 }
+  };
+  const next = S.merged(remote, defaults);
+  assert.equal(next.company.name, 'HELPEO Bureau');
+  assert.equal(next.pricing.fundingMode, 'sepa');
+  assert.equal(S.migratedRecord(remote, next).updatedAt, remote.updatedAt);
+});

@@ -134,6 +134,17 @@
     window.EpaySync?.changed('settings');
     return true;
   }
+  // Migration d'anciennes valeurs : écriture locale seulement, horodatage conservé, pas d'envoi
+  // prioritaire vers les autres appareils. Une vraie sauvegarde utilisateur continue d'utiliser store().
+  function persistMigration() {
+    const stored = readStored();
+    if (!stored || !Core.needsRewrite(stored, current, DEFAULTS)) return false;
+    const dirty = Boolean(window.EpaySync?.dirty?.('settings'));
+    try { localStorage.setItem(KEY, JSON.stringify(Core.migratedRecord(stored, current))); } catch { setStatus('Mémoire du navigateur pleine : réglages non enregistrés.', true); return false; }
+    if (window.EpaySync?.enabled() && !dirty) window.EpaySync.settle('settings');
+    else if (dirty) window.EpaySync?.changed('settings');
+    return true;
+  }
   function save() {
     const next = readForm(), error = validate(next);
     if (error) { setStatus(error, true); showToast(error, 'error'); return; }
@@ -153,7 +164,7 @@
     const stored = readStored();
     current = merged(stored);
     apply(current);
-    if (Core.needsRewrite(stored, current, DEFAULTS)) store(current);
+    persistMigration();
     render(); refreshViews();
   }
 
@@ -281,7 +292,7 @@
   window.EpaySettings = { get: () => clone(current), messages: () => ({ ...current.messages }), reload };
   render(); renderAccount(); takeActivation();
   if (readStored()) {
-    if (Core.needsRewrite(readStored(), current, DEFAULTS)) store(current);
+    persistMigration();
     refreshViews();
   }
 })();

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 
+await import('../web/assets/pricing.js');
+
 const web = new URL('../web/', import.meta.url);
 const read = (path) => readFileSync(new URL(path, web), 'utf8');
 const html = read('index.html');
@@ -71,6 +73,19 @@ test('carte réception : taux appliqué et commission HELPEO, sans frais divers'
   const start = html.indexOf('id="inCard"'), card = html.slice(start, html.indexOf('</section>', start));
   assert.doesNotMatch(card, /Frais divers/);
   assert.match(card, /Commission HELPEO/);
+});
+
+test('devis et opérations : le mode TransferGo est enregistré et réutilisé au recalcul', () => {
+  const core = read('assets/app-core.js'), ops = read('assets/operations.js');
+  assert.match(core, /fundingMode: fundingOf\(q\)/);
+  assert.match(core, /fundingMode: funding/);
+  assert.match(core, /quoteFigures\(q\.amount, q\.currency, q\.transferType, fundingOf\(q\)\)/);
+  assert.match(core, /state\.fundingMode = fundingOf\(q\)/);
+  assert.match(ops, /fundingMode: q\.fundingMode === 'sepa' \? 'sepa' : 'card'/);
+  assert.match(ops, /calcClient\(Number\(o\.amount\) \|\| 0, o\.currency, o\.transferType, mode\)/);
+  assert.equal(EpayPricing.normalizeFundingMode('sepa'), 'sepa');
+  assert.equal(EpayPricing.normalizeFundingMode(undefined), 'card');
+  assert.equal(EpayPricing.normalizeFundingMode('wise'), 'card');
 });
 
 test('calculateur : choix TransferGo carte ou virement SEPA, sans ancien 4,45 %', () => {

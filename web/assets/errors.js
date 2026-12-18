@@ -3,7 +3,8 @@
 (function (root) {
   'use strict';
   const TECHNICAL = /failed to fetch|networkerror|load failed|network request failed|err_network|econnrefused|etimedout|aborterror|internal server error|json invalide|erreur \d{3}|serveur \d{3}|http \d{3}|typeerror|referenceerror|syntaxerror|cannot read|undefined is not|at\s+\S+\s+\(/i;
-  const FRENCH = /[àâäéèêëïîôùûüçœ]|réessaie|impossible|indique|mot de passe|session|connexion|serveur|taux|mémoire|fichier|réglages|opération|synchronis/i;
+  const ENGLISH = /\b(failed|failure|error|exception|undefined|cannot|network|timeout|invalid json)\b/i;
+  const USER_TEXT = /^[\p{L}0-9][\p{L}0-9\s'’.,:;!?()«»\-–—%€+/]*$/u;
 
   function rawMessage(error) {
     if (error == null) return '';
@@ -21,7 +22,7 @@
       }
       return fallback;
     }
-    if (raw && FRENCH.test(raw) && raw.length < 180 && !/[{}<>]|https?:\/\//.test(raw)) return raw;
+    if (raw && raw.length < 180 && USER_TEXT.test(raw) && !ENGLISH.test(raw) && !/[{}<>]|https?:\/\//.test(raw)) return raw;
     return fallback;
   }
 

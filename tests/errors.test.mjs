@@ -23,6 +23,9 @@ test('messages déjà destinés à l’utilisateur : conservés', () => {
   assert.equal(E.userFacingError({ message: 'Indique le mot de passe.' }), 'Indique le mot de passe.');
   assert.equal(E.userFacingError({ message: 'Session expirée : reconnecte-toi dans Réglages.' }), 'Session expirée : reconnecte-toi dans Réglages.');
   assert.equal(E.userFacingError({ message: 'Taux VISA indisponibles pour le moment.' }), 'Taux VISA indisponibles pour le moment.');
+  assert.equal(E.userFacingError({ message: 'Appareil introuvable.' }), 'Appareil introuvable.');
+  assert.equal(E.userFacingError({ message: 'Collection inconnue.' }), 'Collection inconnue.');
+  assert.equal(E.userFacingError({ message: 'Mot de passe incorrect.' }), 'Mot de passe incorrect.');
 });
 
 test('repli : message vide ou anglais générique', () => {

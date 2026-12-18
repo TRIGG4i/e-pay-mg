@@ -74,8 +74,9 @@ const clientRateFor = cur => P.clientRate(baseRate(cur), TARIFS);
 const ownerRateFor = cur => P.ownerRate(baseRate(cur), TARIFS);
 const debitMode = () => state.debitMode || DEFAULT_DEBIT_MODE;
 const fundingMode = () => (state.fundingMode === 'sepa' || state.fundingMode === 'card' ? state.fundingMode : (TARIFS.fundingMode === 'sepa' ? 'sepa' : 'card'));
-const pricingCfg = cur => ({ ...TARIFS, currency: cur, baseEUR: baseRate('EUR'), baseUSD: baseRate('USD'), fundingMode: fundingMode() });
-const calcClient = (amount, cur, type) => P.client(amount, clientRateFor(cur), type, pricingCfg(cur));
+const fundingOf = value => P.normalizeFundingMode(value && typeof value === 'object' ? value.fundingMode : value);
+const pricingCfg = (cur, mode) => ({ ...TARIFS, currency: cur, baseEUR: baseRate('EUR'), baseUSD: baseRate('USD'), fundingMode: mode === 'sepa' || mode === 'card' ? mode : fundingMode() });
+const calcClient = (amount, cur, type, mode) => P.client(amount, clientRateFor(cur), type, pricingCfg(cur, mode));
 const calcOwner = (amount, cur, mode) => P.owner(amount, ownerRateFor(cur), mode || debitMode(), TARIFS);
 const receiveBase = cur => (MANUAL_RECEIVE[cur] > 0 ? MANUAL_RECEIVE[cur] : Number(state.receive[cur]) || P.FALLBACK_RECEIVE[cur]);
 const calcReceive = (amount, cur) => P.receive(amount, receiveBase(cur), TARIFS);
@@ -263,6 +264,7 @@ function normalizeQuote(q) {
   return {
     ...q, amount, rate, totalMGA, createdAt,
     currency: q.currency === 'USD' ? 'USD' : 'EUR', transferType: q.transferType === 'cash' ? 'cash' : 'bank',
+    fundingMode: fundingOf(q),
     validUntil: q.validUntil || createdAt, convertedMGA,
     serviceFeesMGA: has(q.serviceFeesMGA) ? Number(q.serviceFeesMGA) : Math.max(0, totalMGA - convertedMGA),
     baseRate: Number(q.baseRate) || (rate > 0 ? rate / (1 + TARIFS.clientVisaFeePercent / 100) : 0),
@@ -287,12 +289,13 @@ async function allocateDocNumber(kind = 'quote') {
   return nextDocNumber(kind, { consume: true });
 }
 // Montants d'un devis calculés aux taux et tarifs actuels.
-function quoteFigures(amount, currency, transferType) {
-  const t = calcClient(amount, currency, transferType);
+function quoteFigures(amount, currency, transferType, mode) {
+  const funding = fundingOf(mode == null ? fundingMode() : mode);
+  const t = calcClient(amount, currency, transferType, funding);
   if (!t) return null;
   const today = isoDate();
   return {
-    amount, currency, transferType, rate: t.rate, baseRate: baseRate(currency), manualRate: MANUAL_BASE[currency] > 0,
+    amount, currency, transferType, fundingMode: funding, rate: t.rate, baseRate: baseRate(currency), manualRate: MANUAL_BASE[currency] > 0,
     totalMGA: t.total, convertedMGA: t.convertedMGA, serviceFeesMGA: t.serviceFeesMGA, commissionMGA: t.commissionMGA, otherFeesMGA: t.otherFeesMGA,
     includedFeesCurrency: t.includedFeesCurrency, commissionPercent: t.percent, bankTotal: t.bankTotal, cashTotal: t.cashTotal, ratedAt: today, validUntil: addDays(today, DOCS.quoteValidityDays)
   };
@@ -315,7 +318,7 @@ function quoteFields() {
 function draftFigures() {
   const cur = state.currency, empty = { amount: 0, currency: cur, totalMGA: 0, convertedMGA: 0, serviceFeesMGA: 0, ratedAt: isoDate() };
   if (state.sheetDoc === 'receipt' && state.sheetFlow === 'in') return receiveFigures(parseInput('receiveAmount'), cur) || { ...empty, flow: 'in', rate: P.receiveVisaRate(receiveBase(cur), TARIFS) };
-  return quoteFigures(parseInput('clientAmount'), cur, state.transferType) || { ...empty, transferType: state.transferType, rate: clientRateFor(cur) };
+  return quoteFigures(parseInput('clientAmount'), cur, state.transferType, fundingMode()) || { ...empty, transferType: state.transferType, fundingMode: fundingMode(), rate: clientRateFor(cur) };
 }
 function currentDraft() {
   const b = state.editingQuoteBase;
@@ -452,7 +455,7 @@ const changeText = (a, b) => (a.totalMGA === b.totalMGA ? `total inchangé (${fm
 // « Taux du jour » : même montant, recalculé aux taux et tarifs d'aujourd'hui.
 function refreshQuoteRate() {
   const q = state.quotes.find(x => x.id === state.editingQuoteId); if (!q || isReceipt(q)) return;
-  const figures = quoteFigures(q.amount, q.currency, q.transferType); if (!figures) return;
+  const figures = quoteFigures(q.amount, q.currency, q.transferType, fundingOf(q)); if (!figures) return;
   const updated = { ...q, ...quoteFields(), ...figures, updatedAt: new Date().toISOString() };
   replaceQuote(updated); state.editingQuoteBase = { ...updated }; renderDraftPreview();
   $('quoteSheetSub').textContent = `Taux du jour appliqué : ${changeText(q, updated)}.`;
@@ -461,6 +464,7 @@ function refreshQuoteRate() {
 function editQuoteCalc() {
   const q = state.quotes.find(x => x.id === state.editingQuoteId); if (!q || isReceipt(q)) return;
   state.pendingQuoteId = q.id; state.nextPrefill = null; state.currency = q.currency; state.transferType = q.transferType;
+  state.fundingMode = fundingOf(q); try { localStorage.setItem('epayFundingMode', state.fundingMode); } catch {}
   $('clientAmount').value = formatInputValue(String(q.amount).replace('.', ','));
   closeQuote(); setView('client'); refreshAll();
   showToast(`Modifie le montant ou le mode, puis « Mettre à jour le devis ${q.number} ».`, 'info');
@@ -468,7 +472,7 @@ function editQuoteCalc() {
 function applyPendingQuote() {
   const q = state.quotes.find(x => x.id === state.pendingQuoteId);
   if (!q) { state.pendingQuoteId = null; openQuote(); return; }
-  const figures = quoteFigures(parseInput('clientAmount'), state.currency, state.transferType);
+  const figures = quoteFigures(parseInput('clientAmount'), state.currency, state.transferType, fundingMode());
   if (!figures) { showToast('Saisis d’abord un montant valide.', 'warn'); return; }
   state.pendingQuoteId = null;
   const updated = { ...q, ...figures, updatedAt: new Date().toISOString() };

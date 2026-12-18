@@ -208,6 +208,18 @@
     if (session) schedule();
     setStatus({});
   }
+  const dirty = coll => Object.keys(st.dirty).some(k => !coll || k.startsWith(`${coll}/`));
+  // Migration locale : le contenu a changé, mais ce n'est pas une modification utilisateur à pousser
+  // par-dessus un autre appareil. L'empreinte locale devient la référence, sans marquer dirty.
+  function settle(coll) {
+    if (!COLLS[coll]) return;
+    const sh = st.shadow[coll] ||= {};
+    for (const r of read(coll)) {
+      sh[r.id] = { rev: sh[r.id]?.rev || 0, h: hash(r), deleted: false };
+      delete st.dirty[`${coll}/${r.id}`];
+    }
+    saveState();
+  }
   function start() {
     if (started) return; started = true;
     scanAll(); saveState();
@@ -218,7 +230,7 @@
   }
 
   window.EpaySync = {
-    enabled: () => Boolean(session), changed, syncNow, start, login, activate, logout, changePassword, sessions, revoke, number, serverStatus,
+    enabled: () => Boolean(session), changed, dirty, settle, syncNow, start, login, activate, logout, changePassword, sessions, revoke, number, serverStatus,
     onApply: (coll, fn) => { (hooks[coll] ||= []).push(fn); }, onStatus: fn => { listeners.add(fn); fn(publicStatus()); }, status: publicStatus
   };
 })();
